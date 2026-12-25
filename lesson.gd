@@ -113,39 +113,44 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if done > 0:
 		return
 	for i in 2:
-		var k = KEYS[i]
-		var p = pair[i]
-		if event.keycode == k[4] and stage >= 1:
-			if event.pressed:
-				if linked:
-					linked = false
-					aiming = [false,false]
-					hint("已松开连接")
-				else:
-					aiming[i] = true
-			elif aiming[i]:
-				aiming[i] = false
-				if aligned(i):
-					linked = true
-					aiming = [false,false]
-				else:
-					hint("距离太远，先靠近" if gap > LINK_RANGE else "瞄准同伴再松手")
-		elif event.pressed and not aiming[i]:
-			if event.keycode == k[2] and not p.anchored:
-				p.jump_buffer = 0.13
-			if event.keycode == k[3] and stage >= 4:
-				p.pin(not p.anchored)
-			if event.keycode == k[6] and stage >= 3 and cooldown <= 0:
-				if gap > BURST:
-					hint("靠近到 190 px 内再互斥")
-				else:
-					var n := pair[0].position.direction_to(pair[1].position)
-					for j in 2:
-						if not pair[j].anchored:
-							pair[j].linear_velocity += n * (475 if j else -475)
-					cooldown = 0.7
-					if stage == 3:
-						phase = 1
+		apply_action(i, KEYS[i].find(event.keycode), event.pressed)
+
+func apply_action(i: int, button: int, pressed: bool) -> void:
+	var p = pair[i]
+	if button == 4 and stage >= 1:
+		if pressed:
+			if linked:
+				linked = false
+				aiming = [false,false]
+				hint("已松开连接")
+			else:
+				aiming[i] = true
+		elif aiming[i]:
+			aiming[i] = false
+			if aligned(i):
+				linked = true
+				aiming = [false,false]
+			else:
+				hint("距离太远，先靠近" if gap > LINK_RANGE else "瞄准同伴再松手")
+	elif pressed and not aiming[i]:
+		if button == 2 and not p.anchored:
+			p.jump_buffer = 0.13
+		if button == 3 and stage >= 4:
+			p.pin(not p.anchored)
+		if button == 6 and stage >= 3 and cooldown <= 0:
+			if gap > BURST:
+				hint("靠近到 190 px 内再互斥")
+			else:
+				var n := pair[0].position.direction_to(pair[1].position)
+				for j in 2:
+					if not pair[j].anchored:
+						pair[j].linear_velocity += n * (475 if j else -475)
+				cooldown = 0.7
+				if stage == 3:
+					phase = 1
+
+func attraction_held() -> bool:
+	return Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_K)
 
 func support_force(_i: int) -> Vector2:
 	return Vector2.ZERO
@@ -170,7 +175,7 @@ func _physics_process(dt: float) -> void:
 	# A slack tether only catches the pair at its limit.
 	if linked and gap > LINK_RANGE:
 		pull = maxf(0, 95*(gap-LINK_RANGE)+12*speed)
-	sucking = stage >= 2 and (Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_K)) and (linked or gap <= REACH)
+	sucking = stage >= 2 and attraction_held() and (linked or gap <= REACH)
 	if sucking:
 		pull += clampf(24*(gap-65)+7*speed,0,2800)
 	var force := n * minf(pull,7500)
@@ -189,10 +194,13 @@ func _physics_process(dt: float) -> void:
 				turn = 1
 				reset_room.call_deferred(4,true)
 			else:
-				reset_room.call_deferred(stage+1)
+				reset_room.call_deferred(next_room())
 	elif elapsed > 0.2:
 		teach()
 	queue_redraw()
+
+func next_room() -> int:
+	return stage+1
 
 func teach() -> void:
 	match stage:

@@ -45,6 +45,8 @@ func run() -> void:
 				4:
 					if t<0.38 or t>0.6:
 						want = [KEY_S if room.turn==0 else KEY_DOWN]
+				6:
+					room.reset_room(5)
 				5:
 					for tick in 110:
 						var input := [KEY_RIGHT]

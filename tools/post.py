@@ -211,17 +211,59 @@ for side in range(2):
    if row==5:
     for k in range(3):box(x-8-j,y-4+k*3,2,1,hi)
  save(['ember','mist'][side])
-canvas(64,32)
-for x,y in [(16,16),(48,16)]:
+# Flat training promenade and the two ends of the practice viaduct.
+station=Image.open('art/station.png')
+for practice in (False,True):
+ canvas(320,180)
+ y=102 if practice else 127
+ im.alpha_composite(station.crop((0,0,132,180)),(0,y-138))
+ im.alpha_composite(station.crop((205,0,320,180)),(205,y-102))
+ for x in range(132,205 if not practice else 135,32):
+  w=min(32,(135 if practice else 205)-x)
+  im.alpha_composite(station.crop((96,138,96+w,180)),(x,y))
+ if not practice:
+  for x in range(0,205,32):
+   im.alpha_composite(station.crop((96,150,96+min(32,205-x),178)),(x,164))
+ else:
+  for x in range(0,135,32):
+   im.alpha_composite(station.crop((96,150,96+min(32,135-x),178)),(x,143))
+  for x in [131,205]:
+   beam(x,y,4,78)
+   ivy(x,y+2,10)
+ save('ravine' if practice else 'school')
+# Cupid with feathered wings, curls, halo, messenger sash and heart arrow.
+canvas(48*8,48)
+for f in range(8):
+ x,y=24+48*f,23
  for a in [-1,1]:
-  for i in range(3):
-   disk(x+a*(10-i),y+(0 if x==16 else 3)+i*2,4,ink,2)
-   disk(x+a*(10-i),y+(0 if x==16 else 3)+i*2,3,lit,1)
- disk(x,y+5,6,ink);disk(x,y+5,5,red)
- disk(x,y-1,9,ink);disk(x,y-1,8,gold)
- disk(x,y+1,7,lit,5)
- for j in range(5):disk(x-6+j*3,y-4+abs(j-2),2,'f99b47')
- for a in [-3,3]:box(x+a,y,1,3,ink)
- box(x-1,y+3,2,1,red)
- disk(x,y-12,6,gold,2);disk(x,y-12,4,'00000000',1)
+  lift=[-5,-2,1,3,4,3,1,-2][f]
+  for j in [2,1,0]:
+   u=x+a*(20-j*2);v=y-2+lift+j*4
+   for border,c in [(1,ink),(0,'fff9de')]:
+    poly(c,(x+a*5,y+2+j),(u+a*border,v-2-border),(u+a*border,v+2+border),(x+a*10,y+9+border))
+   line('bdb8e6',(u,v+2),(x+a*11,y+6+j))
+ for a in [-1,1]:
+  disk(x+a*3,y+11,2,ink,3);disk(x+a*3,y+11,1,'fda678',2)
+ disk(x,y+7,7,ink,6);disk(x,y+7,6,'fff4cd',5)
+ line('b84c43',(x-5,y+5),(x+3,y+12))
+ box(x+1,y+9,7,5,ink);box(x+2,y+10,5,3,'cb6248');box(x+4,y+11,1,1,gold)
+ disk(x,y-2,10,ink,9);disk(x,y-2,9,'df6d3d',8)
+ disk(x,y,8,'ffbb8b',6);disk(x,y-1,8,lit,6)
+ for dx,dy in [(-8,-4),(-6,-7),(-2,-8),(3,-8),(7,-6),(8,-4),(-2,-5),(2,-6)]:
+  disk(x+dx,y+dy,3,'a74d45');disk(x+dx,y+dy-1,3,gold)
+  box(x+dx-1,y+dy-3,3,1,lit)
+ for a in [-1,1]:
+  box(x+3*a-1,y-1,2,1 if f==6 else 3,ink)
+  box(x+6*a-1,y+2,3,1,'ff9070')
+  disk(x+a*7,y+7,2,ink);disk(x+a*7,y+7,1,lit)
+ box(x-1,y+3,2,1 if f%3 else 2,'b34644')
+ for r,c in [(9,ink),(8,gold),(6,'00000000')]:disk(x,y-16,r,c,r-5)
+ box(x-4,y-19,5,1,lit)
+ line(ink,(x-14,y+14),(x+13,y+6))
+ line('e68a47',(x-14,y+13),(x+13,y+5))
+ for i in [0,1]:box(x-14+i*2,y+11-i,1,5,red)
+ for k,c in [(1,ink),(0,'fa4c58')]:
+  for a in [-1,1]:disk(x+13+a*2,y+4,2+k,c)
+  poly(c,(x+9-k,y+5),(x+17+k,y+5),(x+13,y+10+k))
+ box(x+10,y+3,2,1,lit)
 save('cupid')

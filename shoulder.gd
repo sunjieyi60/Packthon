@@ -8,6 +8,12 @@ const DARK := Color("332947")
 const IVORY := Color("fff1c5")
 const GOLD := Color("ffbf59")
 const COLORS := [Color("ff7654"),Color("80dffe")]
+const SCHOOL = preload("res://art/school.png")
+const RAVINE = preload("res://art/ravine.png")
+var local_slot := -1
+var lan_ping := 0
+var angel := Vector2(24,58)
+var focus := Vector2.ZERO
 var face := [1,1]
 var reached := [false,false]
 var finished := false
@@ -35,6 +41,8 @@ func reset_room(index: int, retry := false) -> void:
 	was_linked = false
 	sever = 0
 	previous_cd = 0
+	for p in pair:
+		p.visible = false
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.pressed and not event.echo and event.keycode == KEY_3:
@@ -67,8 +75,6 @@ func _physics_process(dt: float) -> void:
 		queue_redraw()
 		return
 	super(dt)
-	if stage != 6:
-		return
 	for i in 2:
 		var p = pair[i]
 		if p.grounded or not sucking or p.anchored:
@@ -77,12 +83,13 @@ func _physics_process(dt: float) -> void:
 			face[i] = signi(int(p.axis))
 		if cooldown > previous_cd:
 			burst_origin[i] = (p.position/4).round()
-		reached[i] = p.position.x >= 768 and absf(p.position.y-384)<2 and absf(p.linear_velocity.y)<5
+		reached[i] = stage == 6 and p.position.x >= 768 and absf(p.position.y-384)<2 and absf(p.linear_velocity.y)<5
 	if was_linked and not linked:
 		sever = 0.14
 	sever = maxf(0,sever-dt)
 	was_linked = linked
 	previous_cd = cooldown
+	update_guide(dt)
 	together = together+dt if reached[0] and reached[1] else 0.0
 	if together > 0.45:
 		finished = true
@@ -183,6 +190,8 @@ func atmosphere() -> void:
 		var y := 40+i*23%82+sin(clock+i)*3
 		if sin(clock*2+i)>0.68: star(Vector2(x,y),IVORY)
 		else: dot(Vector2(x,y),IVORY)
+	if stage != 6:
+		return
 	for i in 2:
 		var at := Vector2(256,17) if i==0 else Vector2(210,75)
 		if i:
@@ -221,38 +230,128 @@ func panel(x: int,y: int,w: int,h: int) -> void:
 	draw_rect(Rect2(x+4,y,w-8,h),DARK)
 	draw_rect(Rect2(x,y+4,w,h-8),DARK)
 
-func _draw() -> void:
-	if stage!=6:
-		super()
-		label("3  返回邮局",640,550,17,IVORY)
+func next_room() -> int:
+	return 6 if stage == 4 else stage+1
+
+func update_guide(dt: float) -> void:
+	var a := pair[0].position/4
+	var b := pair[1].position/4
+	var mid := (a+b)/2
+	match stage:
+		0: focus = b + Vector2(18,-3)
+		1: focus = a if aiming[1] else b
+		2: focus = mid
+		3: focus = b + Vector2(0,-23)
+		4: focus = a if turn==0 else b
+		5: focus = Vector2(211,98) if maxf(a.x,b.x)<205 else Vector2(133,98)
+		6: focus = Vector2(201,99) if reached.has(true) else Vector2(168,132)
+	var target := Vector2(clampf(focus.x-38,27,289),clampf(focus.y-54,63,78))
+	if done>0: target = Vector2(clampf(mid.x,27,289),63)
+	if stage==6 and reached.has(true): target = Vector2(229,64)
+	for q in [a,b]:
+		if target.distance_to(q)<40 or (absf(q.x-target.x)<34 and q.y<107):
+			target.x = clampf(q.x+(-52 if q.x>150 else 52),26,293)
+	angel = angel.lerp(target,1-exp(-dt*5.8))
+
+func guide_sprite(at: Vector2) -> void:
+	draw_texture_rect_region(CUPID,Rect2(at.round()-Vector2(24,24),Vector2(48,48)),Rect2(int(clock*10)%8*48,0,48,48))
+
+func draw_guidance() -> void:
+	var at := (angel+Vector2(0,round(sin(clock*3)*2))).round()
+	guide_sprite(at)
+	if done>0:
+		for j in 7:
+			star(at+Vector2.from_angle(clock+j*TAU/7)*22,GOLD)
 		return
+	if stage==0:
+		var start := pair[1].position/4-Vector2(21,0)
+		for i in 13:
+			var t := i/12.0
+			var q := start+Vector2(42*t,-24*4*t*(1-t))
+			dot(q,DARK)
+			if i==int(clock*12)%13: star(q,IVORY)
+	elif stage==2 and gap>180:
+		for s in [-1,1]:
+			var q := focus+Vector2(s*(8+int(clock*20)%15),0)
+			for k in [-1,1]: segment(q,q+Vector2(s*3,k*3),DARK)
+	elif stage==3:
+		for j in 3:
+			var q := focus+Vector2(0,-j*5+int(clock*12)%5)
+			for k in [-1,1]: segment(q,q+Vector2(k*3,2),Color("ac3950"))
+	elif stage==1 or stage==4:
+		frame(focus.round(),12+int(sin(clock*5)*1.5),GOLD if phase else DARK)
+	else:
+		star(focus+Vector2(0,-6+round(sin(clock*4)*2)),GOLD)
+
+func speech() -> void:
+	var text := prompt() if stage==6 else message()
+	if stage==4 and turn==1 and done>0: text = "两位都会了！跟我去邮局高台吧。"
+	if notice_time>0 and done<=0: text = notice
+	var size := 20
+	var w := int(font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x)+48
+	var x := clampi(int(angel.x*4),w/2+20,1260-w/2)
+	var y := maxi(78,int(angel.y*4)-156)
+	# Keep text away from airborne couriers.
+	for p in pair:
+		if absf(p.position.x-x)<w/2+35 and absf(p.position.y-y-24)<62:
+			y=82
+	var tip := clampi(int(angel.x*4),x-w/2+24,x+w/2-24)
+	panel(x-w/2,y,w,52)
+	draw_rect(Rect2(x-w/2+5,y+5,w-10,42),IVORY)
+	for i in 4:
+		draw_rect(Rect2(tip-12+i*3,y+48+i*3,24-i*6,4),DARK)
+		if i<3: draw_rect(Rect2(tip-8+i*3,y+46+i*3,16-i*6,4),IVORY)
+	label(text,x,y+33,size,DARK)
+
+func _draw() -> void:
 	draw_set_transform(Vector2.ZERO,0,Vector2(4,4))
 	draw_texture(SKY,Vector2.ZERO)
-	draw_texture(STATION,Vector2.ZERO)
+	var ground := STATION if stage==6 else (RAVINE if stage==5 else SCHOOL)
+	draw_texture(ground,Vector2(0,0.5 if stage<6 else 0.0))
 	atmosphere()
+	if not finished: draw_guidance()
 	draw_pair()
 	draw_set_transform(Vector2.ZERO)
-	panel(28,24,328,60)
-	label("03",70,65,28,GOLD)
-	label("踩在我的肩膀上",222,64,25,IVORY)
-	panel(842,12,410,44)
-	label("R   重试     3   本关     T   教学     F   练习",1047,40,17,IVORY)
+	panel(24,16,334,56)
+	label("03" if stage==6 else ("自由" if stage==5 else "%d / 5" % (stage+1)),77,52,22,GOLD)
+	label("踩在我的肩膀上" if stage==6 else ("悬崖练习" if stage==5 else NAMES[stage]),225,52,24,IVORY)
+	panel(768,12,486,44)
+	if local_slot<0:
+		label("Esc  首页    R  重试    3  高台    T  教学    F  练习",1011,40,17,IVORY)
+	else:
+		label("局域网    %d ms      R  重试      Esc  离开" % lan_ping,1011,40,18,IVORY)
+		var me := pair[local_slot].position
+		label("我",int(me.x),int(me.y)-67,17,DARK)
 	if not finished:
-		panel(338,602,604,60)
-		var cy := 563+roundi(sin(clock*3))*4
-		draw_texture_rect_region(CUPID,Rect2(299,cy,120,120),Rect2((int(clock*5)%2)*32,0,32,32))
-		label(prompt(),671,640,21,IVORY)
+		speech()
 		for i in 2:
-			var x := 171+938*i
-			panel(x-151,594,302,100)
-			label("A D 移动   W 跳跃   S 固定" if i==0 else "← → 移动   ↑ 跳跃   ↓ 固定",x,631,19,COLORS[i])
-			label("Q 连接   E 吸引   C 互斥" if i==0 else "J 连接   K 吸引   L 互斥",x,672,19,IVORY)
+			var x := 213+854*i
+			panel(x-190,591,380,106)
+			if local_slot>=0 and i!=local_slot:
+				label("搭档  ·  蓝色" if i else "搭档  ·  暖色",x,631,19,COLORS[i])
+				label("已固定" if pair[i].anchored else "行动中",x,672,19,IVORY)
+				continue
+			var warm_keys := i==0 or local_slot>=0
+			var move := "A D  移动     W  跳跃" if warm_keys else "← →  移动     ↑  跳跃"
+			if stage>=4:
+				move += ("     S  " if warm_keys else "     ↓  ")+("解除" if pair[i].anchored else "固定")
+			label(move,x,631,19,COLORS[i])
+			var skill := ("Q" if warm_keys else "J")+("  断开" if linked else "  瞄准")
+			if stage>=2: skill += "     E  吸引" if warm_keys else "     K  吸引"
+			if stage>=3: skill += "     C  互斥" if warm_keys else "     L  互斥"
+			label(skill if stage else "跳过同伴，交换位置",x,672,19,IVORY)
 			if cooldown>0: draw_rect(Rect2(x+59,679,67*(1-cooldown/0.7),4),GOLD)
-		panel(497,664,286,42)
-		label(("已连接" if linked else "未连接")+"   ·   %d px" % gap,640,693,17,IVORY)
+		panel(468,610,344,67)
+		if stage<5:
+			for i in 5:
+				draw_rect(Rect2(517+51*i,626,42,6),GOLD if i<stage or (i==stage and done>0) else (IVORY if i==stage else Color("766783")))
+		label(("已连接" if linked else "未连接")+"   ·   %d px" % gap if stage else "丘比特的第一课",640,661 if stage<5 else 651,18,IVORY)
 	else:
 		panel(370,130,540,164)
 		label("✦   托举   ✦",640,185,32,GOLD)
 		label("两位邮差都到了。谢谢你，接住了我。",640,235,22,IVORY)
-		label("R   再玩一次",640,272,18,IVORY)
-	if debug: label(str(pair[0].position)+"   "+str(pair[1].position),640,115,19)
+		label("R   再玩一次      Esc   首页",640,272,18,IVORY)
+		draw_set_transform(Vector2.ZERO,0,Vector2(4,4))
+		guide_sprite(Vector2(160,21+sin(clock*3)*2))
+		draw_set_transform(Vector2.ZERO)
+	if debug: label(str(pair[0].position)+"   "+str(pair[1].position),640,570,19)
