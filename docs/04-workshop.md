@@ -37,27 +37,27 @@
   "requires": ["link", "attract"],
   "actor": "either_player",
   "when_all": [
-    ["self.grounded", "==", true],
-    ["self.anchored", "==", false],
-    ["self.horizontal_input", "==", 0],
-    ["self.speed", "<", 0.2],
-    ["pair.distance", ">=", 5],
-    ["other.grounded", "==", true],
-    ["other.anchored", "==", false],
-    ["other.moving_toward_self", "==", true]
+	["self.grounded", "==", true],
+	["self.anchored", "==", false],
+	["self.horizontal_input", "==", 0],
+	["self.speed", "<", 0.2],
+	["pair.distance", ">=", 5],
+	["other.grounded", "==", true],
+	["other.anchored", "==", false],
+	["other.moving_toward_self", "==", true]
   ],
   "hold_seconds": 1,
   "effect": {
-    "target": "other",
-    "type": "horizontal_acceleration_toward_self",
-    "magnitude": 12,
-    "duration_seconds": 0.6,
-    "stop_if_any": [
-      ["pair.distance", "<=", 3],
-      ["other.grounded", "==", false],
-      ["other.anchored", "==", true],
-      ["other.input_toward_self", "==", false]
-    ]
+	"target": "other",
+	"type": "horizontal_acceleration_toward_self",
+	"magnitude": 12,
+	"duration_seconds": 0.6,
+	"stop_if_any": [
+	  ["pair.distance", "<=", 3],
+	  ["other.grounded", "==", false],
+	  ["other.anchored", "==", true],
+	  ["other.input_toward_self", "==", false]
+	]
   },
   "cooldown_seconds": 3,
   "rearm": "self_moves_again"
