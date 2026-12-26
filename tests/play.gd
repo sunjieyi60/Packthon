@@ -42,9 +42,6 @@ func run() -> void:
 				8:
 					want=[KEY_D]
 					if t<0.38 or (room.phase==1 and room.pair[0].position.x>718): want.append(KEY_E)
-				9:
-					if t<0.85: want=[KEY_K]
-					elif t>1.3 and t<1.85: want=[KEY_C,KEY_D]
 				7:
 					room.reset_room(5)
 				5:

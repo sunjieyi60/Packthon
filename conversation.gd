@@ -5,7 +5,7 @@ const NAMES := ["小粉","小蓝"]
 const INK := Color("302840")
 const PAPER := Color("fff4db")
 const SOFT := Color("c9bdd9")
-const IDEAS := ["刚才哪一刻，你最想让我接住你？","下一次，你想当磐石还是蒲苇？","如果再来一次，你会把心送给谁？"]
+const IDEAS := ["刚才哪一刻，你最想让我接住你？","下一次，你想选粉色还是蓝色？","如果再来一次，你会把心送给谁？"]
 var game
 var step := Step.ASK
 var question := ""
@@ -139,8 +139,7 @@ func suggest() -> void:
 
 func submit() -> void:
 	if step==Step.DONE:
-		if game.local_slot<0: game.enter(0)
-		elif game.local_slot==0: game.lan.new_round()
+		game.play_room(game.ROOMS[(game.ROOMS.find(game.stage)+1)%game.ROOMS.size()])
 		return
 	if mine() and not entry.text.strip_edges().is_empty():
 		send(entry.text,false)
@@ -155,7 +154,7 @@ func send(text:String,skip:bool) -> void:
 	else: accept(actor() if game.local_slot<0 else 0,step,text,skip)
 
 func refresh() -> void:
-	if not game.finished or game.stage!=7: return
+	if not game.finished or not game.campaign(): return
 	var holder:int=game.heart_holder
 	if holder<0: step=Step.DONE
 	if shown==step: return
@@ -167,7 +166,7 @@ func refresh() -> void:
 	var local:bool=game.local_slot<0
 	var asking:=step==Step.ASK
 	var who:String=NAMES[actor()] if not done else ""
-	subtitle.text="01    心有引力     ·     连接 %d 次     ·     %s" % [game.links,"同屏双人" if local else "联机  /  我是"+NAMES[game.local_slot]]
+	subtitle.text="%s     ·     连接 %d 次     ·     %s" % [game.ROOM_NAMES[game.stage],game.links,"同屏双人" if local else "联机  /  我是"+NAMES[game.local_slot]]
 	if done:
 		title.text="一起到了！"
 	elif writing:
@@ -175,7 +174,7 @@ func refresh() -> void:
 	else:
 		title.text=who+("正在写问题…" if asking else "正在回答…")
 	second.add_theme_color_override("font_color",PAPER)
-	first.text="心还留在两座岛之间。" if holder<0 else NAMES[holder]+"拿到了心，可以问搭档一个问题。"
+	first.text="这次没有带走爱心。" if holder<0 else NAMES[holder]+"拿到了心，可以问搭档一个问题。"
 	first.add_theme_color_override("font_color",PAPER if holder<0 else game.COLORS[holder])
 	if question!="": first.text=NAMES[holder]+"问  ·  "+question
 	second.text="提交后，两个人都能看到。"
@@ -197,9 +196,11 @@ func refresh() -> void:
 	primary.size.x=330 if inspire.visible else 468
 	primary.disabled=not done and entry.text.strip_edges().is_empty()
 	primary.visible=writing or (done and game.local_slot!=1)
-	primary.text="再玩一次" if done else ("送出问题" if asking else "送出回答")
+	var advance:="从第一关再玩" if game.stage==game.HAMMER else "下一关"
+	primary.text=advance if done else ("送出问题" if asking else "送出回答")
 	secondary.text=("返回首页" if local else "离开房间") if done else "跳过问答"
 	if not primary.visible: secondary.position.x=536
 	status.text="最多 48 字    ·    Enter 提交" if writing else "等待搭档提交，你也可以跳过。"
-	if done: status.text="等待房主再开一局" if game.local_slot==1 else "R   再玩一次"
+	if done: secondary.release_focus()
+	if done: status.text="等待房主继续" if game.local_slot==1 else "Space   "+advance+"       R   重试本关"
 	if writing: entry.grab_focus()

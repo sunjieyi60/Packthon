@@ -22,14 +22,12 @@ func run() -> void:
 	room.award("偏心")
 	room.hint("挂绳")
 	for i in 10: await process_frame
-	assert(room.badge_queue.size()==2 and room.badge_queue[0]=="怦然心动")
+	assert(room.badges.size()==2 and room.badge_title=="偏心" and room.badge_extra==1)
 	if "preview" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("/tmp/heart-feedback.png")
+		root.get_texture().get_image().save_png("res://.godot/heart-feedback.png")
 	room.reset_room(7,true)
 	room.tick_badges(4)
-	assert(room.badge_queue[0]=="偏心")
-	room.tick_badges(4)
-	assert(room.badge_queue.is_empty())
+	assert(room.badge_title.is_empty())
 	print("PASS feedback")
 	quit()

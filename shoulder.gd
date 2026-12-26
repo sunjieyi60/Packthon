@@ -46,7 +46,17 @@ func reset_room(index: int, retry := false) -> void:
 	for p in pair:
 		p.visible = false
 
+var skills_visible:=true
+
+func toggle_skills(event:InputEventKey) -> bool:
+	if finished or event.keycode!=KEY_H: return false
+	if event.pressed and not event.echo:
+		skills_visible=not skills_visible
+		queue_redraw()
+	return true
+
 func _unhandled_key_input(event: InputEvent) -> void:
+	if toggle_skills(event): return
 	if event.pressed and not event.echo and event.keycode == KEY_3:
 		reset_room(6)
 	elif not finished or event.keycode in [KEY_T,KEY_F,KEY_R]:
@@ -68,7 +78,7 @@ func _physics_process(dt: float) -> void:
 			face[i] = signi(int(p.axis))
 		if cooldown > previous_cd:
 			burst_origin[i] = (p.position/4).round()
-		reached[i] = at_exit(p) if stage==7 else stage == 6 and p.position.x >= 768 and absf(p.position.y-384)<2 and absf(p.linear_velocity.y)<5
+		reached[i] = at_exit(p) if campaign() else stage == 6 and p.position.x >= 768 and absf(p.position.y-384)<2 and absf(p.linear_velocity.y)<5
 	if was_linked and not linked:
 		sever = 0.14
 	sever = maxf(0,sever-dt)
@@ -115,12 +125,6 @@ func draw_pair() -> void:
 		var other := b if i==0 else a
 		var n := q.direction_to(other)
 		var c: Color = COLORS[i]
-		if i!=rock and sling==Sling.RETURNING and p.linear_velocity.length()>80:
-			var heading: Vector2 = p.linear_velocity.normalized().rotated(aim_offset)
-			var tip := q+heading*19
-			segment(q+heading*10,tip,DARK)
-			for side in [-1,1]:
-				segment(tip,tip-heading*4+heading.orthogonal()*side*3,GOLD)
 		if sucking:
 			for j in 4:
 				var t := fmod(clock*1.6+j*0.25,1.0)
@@ -156,10 +160,11 @@ func draw_pair() -> void:
 		draw_set_transform(q*4,0,Vector2(4*face[i],4))
 		draw_texture_rect_region(ATLAS[i],Rect2(-12,-12,24,24),Rect2(col*24,row*24,24,24))
 		draw_set_transform(Vector2.ZERO,0,Vector2(4,4))
-		dot(q-Vector2(2,14),DARK,5,1)
-		dot(q-Vector2(1,13),DARK,3,1)
-		dot(q-Vector2(0,12),DARK)
-		dot(q-Vector2(1,14),c,3,1)
+		var marker:=role_color(i)
+		for line in 4:
+			dot(q-Vector2(3-line,16-line),DARK,7-2*line,1)
+			if line<3: dot(q-Vector2(2-line,16-line),marker,5-2*line,1)
+
 
 func atmosphere() -> void:
 	for i in 19:
@@ -191,15 +196,15 @@ func prompt() -> String:
 	if reached[0] and reached[1]: return "一起站稳了！"
 	if reached.has(true):
 		var i := reached.find(true)
-		if i!=rock: return "按 Tab 交换能力，让高处的人当磐石。"
+		if i!=rock: return "按 Tab 交换能力，让高处的人固定。"
 		if pair[i].position.x>844: return "先上来的人请回到高台左边缘。"
 		if not pair[i].anchored: return "在台边固定自己，准备接住同伴。"
-		return "下方的蒲苇往右跳，同时按住吸引。"
+		return role_hint("{swing}往右跳，同时按住吸引。")
 	if not linked and gap > tuning.REPEL_RANGE: return "离得太远啦，先靠近到互斥范围内。"
 	if pair[0].anchored and pair[1].anchored: return "留一人固定，另一人先解除。"
 	if pair[0].anchored or pair[1].anchored:
 		return "跳到同伴上方，点按互斥向右飞！"
-	return "磐石靠近台阶固定，蒲苇跳到他上方。"
+	return role_hint("{anchor}靠近台阶固定，{swing}跳到搭档上方。")
 
 func panel(x: int,y: int,w: int,h: int) -> void:
 	draw_rect(Rect2(x+4,y,w-8,h),DARK)
@@ -300,13 +305,8 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	var lesson_number:=stage-2 if rope_lesson() else stage+1
 	panel(24,16,334,56)
-	label("03" if stage==6 else ("自由" if stage==5 else "%d / 7" % lesson_number),77,52,22,GOLD)
-	label("荡绳过峡谷" if stage==SWING_LESSON else "弹弓发射" if stage==SLING_LESSON else "踩在我的肩膀上" if stage==6 else ("悬崖练习" if stage==5 else NAMES[stage]),225,52,24,IVORY)
-	if stage>=4 and not finished:
-		panel(371,12,384,44)
-		label("磐石" if rock==0 else "蒲苇",429,41,20,COLORS[0])
-		label("Tab  交换能力",563,41,18,IVORY)
-		label("磐石" if rock==1 else "蒲苇",697,41,20,COLORS[1])
+	label("03" if stage==6 else ("自由" if stage==5 else "%d / 6" % lesson_number),77,52,22,GOLD)
+	label("荡绳过峡谷" if stage==SWING_LESSON else "踩在我的肩膀上" if stage==6 else ("悬崖练习" if stage==5 else NAMES[stage]),225,52,24,IVORY)
 	panel(768,12,486,44)
 	if local_slot<0:
 		label("Esc  首页    R  重试    T  教学    Enter  新房间",1011,40,17,IVORY)
@@ -321,32 +321,10 @@ func _draw() -> void:
 				label(notice if notice_time>0 and not rope_lesson() else message(),640,113,20,IVORY)
 		else:
 			speech()
-		for i in 2:
-			var x := 213+854*i
-			panel(x-190,591,380,106)
-			if local_slot>=0 and i!=local_slot:
-				label("搭档  ·  蓝色" if i else "搭档  ·  暖色",x,631,19,COLORS[i])
-				label("已固定" if pair[i].anchored else "行动中",x,672,19,IVORY)
-				continue
-			var warm_keys := i==0 or local_slot>=0
-			var move := "A D  移动     W  跳跃" if warm_keys else "← →  移动     ↑  跳跃"
-			if stage>=4 and i==rock:
-				move += ("     S  " if warm_keys else "     ↓  ")+("解除" if pair[i].anchored else "固定")
-			label(move,x,631,19,COLORS[i])
-			var skill := skills_for(i,warm_keys)
-			label(skill if stage else "跳过同伴，交换位置",x,672,19,IVORY)
-			if i!=rock and cooldown>0: draw_rect(Rect2(x+59,679,67*(1-cooldown/tuning.REPEL_COOLDOWN),4),GOLD)
-		if stage==5 and maxf(pair[0].position.y,pair[1].position.y)>550:
-			return
-		panel(468,610,344,67)
+		draw_skill_panels()
 		if stage<5 or rope_lesson():
-			for i in 7:
-				draw_rect(Rect2(490+44*i,626,36,6),GOLD if i<lesson_number-1 or (i==lesson_number-1 and done>0) else (IVORY if i==lesson_number-1 else Color("766783")))
-		var state := "可挂绳" if gap<=tuning.LINK_RANGE else "距离过远"
-		if linked:
-			state = "收绳" if reeling and length_px>tuning.LINK_MIN_LENGTH else ("绷紧" if gap>length_px else "松弛")
-			state += "  绳长 %d" % length_px
-		label(state+"   ·   相距 %d" % gap if stage else "第一次起跳",640,661 if stage<5 or rope_lesson() else 651,18,IVORY)
+			for i in 6:
+				draw_rect(Rect2(64+44*i,72,36,4),GOLD if i<lesson_number-1 or (i==lesson_number-1 and done>0) else (IVORY if i==lesson_number-1 else Color("766783")))
 	else:
 		panel(370,130,540,164)
 		label("✦   托举   ✦",640,185,32,GOLD)
@@ -356,3 +334,66 @@ func _draw() -> void:
 		guide_sprite(Vector2(160,21+sin(clock*3)*2))
 		draw_set_transform(Vector2.ZERO)
 	if debug: label(str(pair[0].position)+"   "+str(pair[1].position),640,570,19)
+
+func role_color(i:int) -> Color:
+	return COLORS[1 if i==rock else 0]
+
+func draw_skill_panels(holder:=-1,show_status:=true) -> void:
+	var teaching:=not campaign()
+	var x:=372 if teaching else 288
+	var y:=16 if teaching else 20
+	var swap:=skills_visible and stage>=4
+	panel(x,y,268 if swap else 128,44)
+	label("H  隐藏技能" if skills_visible else "H  显示技能",x+64,y+29,18,IVORY)
+	if swap: label("Tab  交换能力",x+196,y+29,18,GOLD)
+	if holder>=0 and show_status:
+		panel(764,20,184,44)
+		var can_gift:=skills_visible and (local_slot<0 or local_slot==holder)
+		label(PLAYER_NAMES[holder]+"持心",816 if can_gift else 856,49,18,COLORS[holder])
+		if can_gift: label("G  赠心",902,49,18,GOLD)
+	if not skills_visible: return
+	for i in 2:
+		var warm:=i==0 or local_slot>=0
+		var remote:=local_slot>=0 and i!=local_slot
+		var rows:=[]
+		if remote:
+			rows.append(["", "已固定" if pair[i].anchored else "行动中"])
+		else:
+			rows.append(["A D" if warm else "← →","移动"])
+			rows.append(["W" if warm else "↑","跳跃"])
+			if stage>=1:
+				var rope:="挂绳"
+				if linked: rope="按住收绳" if i==rock else "松绳"
+				rows.append(["E" if warm else "K",rope])
+			if i==rock and stage>=4:
+				rows.append(["S" if warm else "↓","解除固定" if pair[i].anchored else "固定"])
+			if i!=rock and stage>=2: rows.append(["Q" if warm else "J","吸引"])
+			if i!=rock and stage>=3: rows.append(["C" if warm else "L","互斥"])
+		var left:=12 if i==0 else 1104
+		var top:=256
+		var height:=46+28*rows.size()
+		# Clear the edge while either player passes behind the controls.
+		var area:=Rect2(left,top,164,height).grow_individual(40,36,40,68)
+		if area.has_point(pair[0].position) or area.has_point(pair[1].position): continue
+		panel(left,top,164,height)
+		var who:String=PLAYER_NAMES[i]
+		if local_slot>=0: who+=" · 搭档" if remote else " · 我"
+		label(who,left+82,top+30,19,COLORS[i])
+		draw_rect(Rect2(left+12,top+40,140,2),Color("665878"))
+		for row in rows:
+			top+=28
+			if row[0]!="":
+				draw_rect(Rect2(left+12,top+16,52,24),Color("554967"))
+				label(row[0],left+38,top+35,17,IVORY)
+			label(row[1],left+(82 if remote else 112),top+35,18,IVORY)
+			if row[1]=="互斥" and cooldown>0:
+				draw_rect(Rect2(left+12,top+40,52*(1-cooldown/tuning.REPEL_COOLDOWN),3),GOLD)
+	if stage>=1 and holder<0 and show_status:
+		var state:="可挂绳" if gap<=tuning.LINK_RANGE else "距离过远"
+		if linked: state="收绳" if reeling and length_px>tuning.LINK_MIN_LENGTH else ("绷紧" if gap>length_px else "松弛")
+		if teaching:
+			panel(648,16,112,44)
+			label(state+"  %d" % (length_px if linked else gap),704,45,16,IVORY)
+		else:
+			panel(764,20,184,44)
+			label(("绳长 %d" % length_px if linked else "相距 %d" % gap)+"  "+state,856,49,17,IVORY)

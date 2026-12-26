@@ -1,7 +1,7 @@
 extends Node
 ## One authoritative room. Only the host runs physics. Both roles use the warm key set.
 const PORT := 24567
-const VERSION := 11
+const VERSION := 16
 enum Mode { OFF, LOBBY, WAITING, JOINING, HOST, GUEST }
 var mode := Mode.OFF
 var peer: ENetMultiplayerPeer
@@ -95,24 +95,26 @@ func hello(version: int) -> void:
 		return
 	mode = Mode.HOST
 	peer.refuse_new_connections = true
-	new_round()
+	new_round(7)
 
-func new_round() -> void:
+func new_round(index:=-1) -> void:
 	epoch += 1
 	restart_time = Time.get_ticks_msec()
-	start_level()
-	begin.rpc_id(guest,epoch,game.tuning)
+	start_level(game.stage if index<0 else index)
+	begin.rpc_id(guest,epoch,game.tuning,game.stage)
 
 @rpc("authority","call_remote","reliable")
-func begin(number: int,values:Dictionary) -> void:
+func begin(number: int,values:Dictionary,index:int) -> void:
 	if mode not in [Mode.JOINING,Mode.GUEST]: return
 	mode = Mode.GUEST
 	epoch = number
-	start_level()
+	start_level(index)
 	game.tuning=values
 
-func start_level() -> void:
-	game.enter(0)
+func start_level(index:int) -> void:
+	game.home=false
+	game.selected=0
+	game.reset_room(index)
 	game.local_slot = 0 if mode==Mode.HOST else 1
 	if mode==Mode.GUEST:
 		for p in game.pair: p.freeze=true
@@ -131,7 +133,7 @@ func key(ev: InputEventKey) -> void:
 			if Time.get_ticks_msec()-restart_time>450: new_round()
 		else: retry.rpc_id(1,epoch)
 		return
-	var button: int = game.GIFT if ev.keycode==KEY_F else game.SWAP if ev.keycode==KEY_TAB else game.KEYS[0].find(ev.keycode)
+	var button: int = game.GIFT if ev.keycode==KEY_G else game.SWAP if ev.keycode==KEY_TAB else game.KEYS[0].find(ev.keycode)
 	if button not in [2,3,4,6,game.SWAP,game.GIFT] or (not ev.pressed and button!=4) or game.finished: return
 	if mode==Mode.HOST:
 		actions.append([0,button,ev.pressed])
@@ -185,7 +187,7 @@ func send_world() -> void:
 	world.rpc_id(guest,epoch,Engine.get_physics_frames(),bodies,
 		[game.linked,game.sucking,game.reeling,game.length_px,game.cooldown,game.face,
 		game.reached,game.elapsed,game.finished,game.burst_origin,game.sever,
-		game.notice if game.notice_time>0 else "",game.rock,game.sling,game.heart_holder,game.links,game.badges,game.bounce_time,game.talk.step,game.talk.question,game.talk.answer,game.talk.skipped,game.guide_step,game.guide_left,game.sling_armed,game.aim_offset])
+		game.notice if game.notice_time>0 else "",game.rock,game.heart_holder,game.links,game.badges,game.bounce_time,game.talk.step,game.talk.question,game.talk.answer,game.talk.skipped,game.guide_step,game.guide_left,game.mechanism_state()])
 
 @rpc("authority","call_remote","unreliable_ordered",2)
 func world(number: int,tick: int,bodies: Array,state: Array) -> void:
@@ -212,21 +214,19 @@ func world(number: int,tick: int,bodies: Array,state: Array) -> void:
 	game.sever=state[10]
 	game.notice=state[11]
 	game.rock=state[12]
-	game.sling=state[13]
-	game.heart_holder=state[14]
-	game.links=state[15]
-	for title in state[16]:
+	game.heart_holder=state[13]
+	game.links=state[14]
+	for title in state[15]:
 		if initial and title not in game.badges: game.badges.append(title)
 		else: game.award(title)
-	game.bounce_time=state[17]
-	game.talk.step=state[18]
-	game.talk.question=state[19]
-	game.talk.answer=state[20]
-	game.talk.skipped=state[21]
-	game.guide_step=state[22]
-	game.guide_left=state[23]
-	game.sling_armed=state[24]
-	game.aim_offset=state[25]
+	game.bounce_time=state[16]
+	game.talk.step=state[17]
+	game.talk.question=state[18]
+	game.talk.answer=state[19]
+	game.talk.skipped=state[20]
+	game.guide_step=state[21]
+	game.guide_left=state[22]
+	game.receive_mechanisms(state[23])
 	game.talk.refresh()
 	game.notice_time=0 if game.notice=="" else 0.2
 

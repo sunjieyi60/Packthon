@@ -74,7 +74,7 @@ func setup(session: Node,font: Font) -> void:
 	local.add_theme_color_override("font_uneditable_color",PAPER)
 	place(self,local,Rect2(290,259,433,56))
 	caption("本机 IPv4   ·   选与搭档同网段的地址   ·   UDP 24567",222,17,GOLD)
-	button(create,"创建房间   ·   暖色",Rect2(743,259,247,56),lan.host)
+	button(create,"创建房间   ·   粉色",Rect2(743,259,247,56),lan.host)
 	place(self,address,Rect2(290,339,433,56))
 	address.placeholder_text="输入房主 IPv4 地址"
 	address.max_length=15

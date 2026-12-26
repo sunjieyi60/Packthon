@@ -1,6 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bchy6wpy6dhk2"]
 
-[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" uid="uid://6kbyuetatp4u" path="res://main.gd" id="1"]
 
-[node name="CloudPost" type="Node2D"]
+[node name="CloudPost" type="Node2D" unique_id=800414921]
 script = ExtResource("1")

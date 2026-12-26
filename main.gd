@@ -1,4 +1,4 @@
-extends "res://heart_room.gd"
+extends "res://mechanisms.gd"
 
 const ENTRY := [7,0]
 const TITLES := ["同屏双人","丘比特教学","双人成就","局域网联机"]
@@ -65,6 +65,10 @@ func enter(index: int) -> void:
 	angel = Vector2(54,64)
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 
+func play_room(index:int) -> void:
+	if local_slot==0: lan.new_round(index)
+	elif local_slot<0: reset_room(index)
+
 func direction(i: int) -> Vector2:
 	if local_slot==0 and i==1: return lan.remote_dir
 	return super(i)
@@ -75,7 +79,7 @@ func attraction_held() -> bool:
 	return super()
 
 func _physics_process(dt: float) -> void:
-	badge_view.visible=not home and stage==7
+	badge_view.visible=not home and campaign()
 	if badge_view.visible: tick_badges(dt)
 	if lan.mode==Lan.Mode.GUEST:
 		lan.guest_step(dt)
@@ -101,10 +105,13 @@ func _physics_process(dt: float) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.echo: return
-	if finished and stage==7 and event.keycode!=KEY_ESCAPE:
-		if event.pressed and event.keycode==KEY_R and talk.step==talk.Step.DONE: talk.submit()
+	if finished and campaign() and event.keycode!=KEY_ESCAPE:
+		if event.pressed and talk.step==talk.Step.DONE and local_slot!=1:
+			if event.keycode==KEY_SPACE: talk.submit()
+			elif event.keycode==KEY_R: play_room(stage)
 		return
 	if lan.active():
+		if toggle_skills(event): return
 		if event.pressed and event.keycode==KEY_ESCAPE:
 			lan.close("",true)
 		else:
@@ -128,12 +135,25 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if not event.pressed: return
 	match event.keycode:
+		KEY_1,KEY_2,KEY_3:
+			choose_room(event.keycode-KEY_1)
 		KEY_LEFT,KEY_UP,KEY_A,KEY_W: selected=posmod(selected-1,TITLES.size())
 		KEY_RIGHT,KEY_DOWN,KEY_D,KEY_S: selected=(selected+1)%TITLES.size()
 		KEY_E,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE: enter(selected)
 		KEY_L,KEY_F: enter(3)
 		KEY_T,KEY_Q: enter(1)
 		KEY_C: enter(2)
+
+func choose_room(i:int) -> void:
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	pressed_card=-1
+	hover_card=-1
+	selected=0
+	home=false
+	reset_room(ROOMS[i])
+
+func shortcut(i:int) -> Rect2:
+	return Rect2(590+i*215,575,202,72)
 
 func card(i: int) -> Rect2:
 	return Rect2(94,260+i*78,410,68)
@@ -150,6 +170,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			hover_card=i
 			selected=i
 			break
+	for i in ROOMS.size():
+		if shortcut(i).has_point(event.position): hover_card=TITLES.size()+i
 	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hover_card>=0 else Input.CURSOR_ARROW)
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -157,7 +179,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			var target:=pressed_card
 			pressed_card=-1
-			if target>=0 and target==hover_card: enter(target)
+			if target>=0 and target==hover_card:
+				if target>=TITLES.size(): choose_room(target-TITLES.size())
+				else: enter(target)
 	queue_redraw()
 
 func rounded(rect: Rect2, color: Color, radius: int) -> void:
@@ -218,4 +242,12 @@ func _draw() -> void:
 			rounded(Rect2(443,y-17,36,34),Color(ink,0.14),9)
 			label(key,461,y+7,19,ink)
 		if i==2: label("%d / %d" % [badges.size(),AWARDS.size()],359,y+7,18,ink)
-	draw_string(font,Vector2(99,629),"W S   选择       E   确认       鼠标点击进入",HORIZONTAL_ALIGNMENT_LEFT,-1,18,Color("ede4fa"))
+	draw_string(font,Vector2(99,629),"W S   选择      E   确认      1 / 2 / 3   选关",HORIZONTAL_ALIGNMENT_LEFT,-1,18,Color("ede4fa"))
+	for i in ROOMS.size():
+		var rect:=shortcut(i)
+		var active:=hover_card==TITLES.size()+i
+		rounded(rect,GOLD if active else Color("29233eef"),14)
+		stamps.paint(self,ROOM_ICONS[ROOMS[i]],rect.position+Vector2(10,12),3)
+		var room_title:String=ROOM_NAMES[ROOMS[i]].substr(2).replace(" ","")
+		draw_string(font,rect.position+Vector2(69,26),"0%d" % (i+1),0,-1,16,DARK if active else GOLD)
+		draw_string(font,rect.position+Vector2(69,53),room_title,0,-1,20,DARK if active else IVORY)

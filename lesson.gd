@@ -4,10 +4,16 @@ const Heart = preload("res://heart.gd")
 const INK := Color("413956")
 const PAPER := Color("fffaf4")
 const SWING_LESSON := 8
-const SLING_LESSON := 9
+const PULLEY := 10
+const HAMMER := 11
+const ROOMS := [7,PULLEY,HAMMER]
+const ROOM_NAMES := {7:"01    心 有 引 力",PULLEY:"02    偏 心",HAMMER:"03    一 起 穿 过 去"}
+
+func campaign() -> bool:
+	return stage in ROOMS
 
 func rope_lesson() -> bool:
-	return stage in [SWING_LESSON,SLING_LESSON]
+	return stage==SWING_LESSON
 
 const NAMES := ["跳跃换位","连接","吸引","互斥","坚定不移","自由练习"]
 var pair: Array[RigidBody2D] = []
@@ -27,14 +33,7 @@ var swap_delay := 0.0
 var linked := false
 var length_px:float = tuning.LINK_RANGE
 var reeling := false
-# A pinned burst loads one low-loss spring cycle. Normal swings retain their damping.
-enum Sling { IDLE, STRETCH, RETURNING }
-var sling := Sling.IDLE
 var link_push := 0.0
-var aim_offset := 0.0
-var return_velocity := Vector2.ZERO
-var sling_time := 0.0
-var sling_armed := false
 var sucking := false
 var cooldown := 0.0
 var notice := ""
@@ -74,12 +73,10 @@ func reset_room(index: int, retry := false) -> void:
 	stage = index
 	rock = 1
 	swap_delay = 0
-	sling = Sling.IDLE
 	phase = 0
 	elapsed = 0
 	done = 0
 	linked = false
-	sling_armed = false
 	length_px = tuning.LINK_RANGE
 	reeling = false
 	sucking = false
@@ -93,7 +90,7 @@ func reset_room(index: int, retry := false) -> void:
 	add_child(floor_root)
 	block(Rect2(-40,-2048,64,2868),false)
 	block(Rect2(1256,-2048,64,2868),false)
-	if stage == 7:
+	if campaign():
 		build_demo()
 	elif rope_lesson():
 		block(Rect2(0,410,540,420))
@@ -106,23 +103,20 @@ func reset_room(index: int, retry := false) -> void:
 		block(Rect2(820,410,460,420))
 	else:
 		block(Rect2(0,510,1280,320))
-	var start: Vector2 = [Vector2(540,740),Vector2(515,765),Vector2(420,860),Vector2(580,700),Vector2(568,712),Vector2(380,490),Vector2(576,672),Vector2(76,152),Vector2(520,680),Vector2(680,680)][stage]
+	var start: Vector2 = [Vector2(540,740),Vector2(515,765),Vector2(420,860),Vector2(580,700),Vector2(568,712),Vector2(380,490),Vector2(576,672),Vector2(76,152),Vector2(520,680),Vector2(680,680),Vector2(104,736),Vector2(76,176)][stage]
 	for i in 2:
 		var p = pair[i]
 		p.tuning=tuning
 		p.pin(false)
 		p.visible = stage != 6
-		p.position = Vector2(start[i],532 if stage==7 else (528 if stage==6 else (386 if stage == 5 else 486)))
+		p.position = Vector2(start[i],532 if campaign() else (528 if stage==6 else (386 if stage == 5 else 486)))
 		if rope_lesson():
-			p.position.y=(210 if stage==SWING_LESSON else 270) if i==rock else (386 if stage==SWING_LESSON else 470)
+			p.position.y=210 if i==rock else 386
 			if i==rock: p.pin(true)
 		PhysicsServer2D.body_set_state(p.get_rid(), PhysicsServer2D.BODY_STATE_TRANSFORM, p.global_transform)
 		PhysicsServer2D.body_set_state(p.get_rid(), PhysicsServer2D.BODY_STATE_LINEAR_VELOCITY, Vector2.ZERO)
 		p.reset_physics_interpolation()
 	gap = pair[0].position.distance_to(pair[1].position)
-	if stage==SLING_LESSON:
-		linked=true
-		length_px=maxf(gap,tuning.LINK_MIN_LENGTH)
 
 func hint(text: String) -> void:
 	notice = text
@@ -154,9 +148,7 @@ func apply_action(i: int, button: int, pressed: bool) -> void:
 			if pair[rock].anchored:
 				pair[rock].pin(false)
 			reeling = false
-			sling = Sling.IDLE
 			link_push=0
-			sling_armed = false
 			rock = 1-rock
 			swap_delay = 0.25
 		return
@@ -171,17 +163,15 @@ func apply_action(i: int, button: int, pressed: bool) -> void:
 			else:
 				hint("靠近到 %d px 内再挂绳" % tuning.LINK_RANGE)
 		elif i == rock:
-			reeling = sling == Sling.IDLE
+			reeling = true
 		else:
 			release_rope()
 			hint("已松绳")
 	elif pressed:
-		if button == 2 and not p.anchored and sling==Sling.IDLE:
+		if button == 2 and not p.anchored:
 			p.jump_buffer = 0.13
 		if button == 3 and i == rock and stage >= 4:
-			sling = Sling.IDLE
 			link_push=0
-			sling_armed = false
 			p.pin(not p.anchored)
 		if button == 6 and i != rock and stage >= 3 and cooldown <= 0:
 			if not linked and gap > tuning.REPEL_RANGE:
@@ -192,20 +182,6 @@ func apply_action(i: int, button: int, pressed: bool) -> void:
 				var impulse:float = tuning.REPEL_IMPULSE
 				if linked:
 					link_push=0.18
-					# Set separation speed without changing the free pair's midpoint velocity.
-					var radial:float=(pair[1].linear_velocity-pair[0].linear_velocity).dot(n)
-					impulse=(tuning.LINK_REPEL_SPEED-radial)*0.5
-				if linked and pair[rock].anchored:
-					reeling = false
-					aim_offset=0
-					return_velocity=Vector2.ZERO
-					sling = Sling.STRETCH
-					sling_time = 1.5*PI/sqrt(tuning.SLING_STIFFNESS*1.15)
-					# Replace radial velocity instead of stacking it on the incoming swing.
-					var outward:=n if i==1 else -n
-					var v:Vector2=p.linear_velocity
-					p.linear_velocity=v.slide(outward)*tuning.SLING_TANGENT
-					impulse=tuning.SLING_SPEED if sling_armed else tuning.LINK_REPEL_SPEED
 				for j in 2:
 					if not pair[j].anchored:
 						pair[j].linear_velocity += n * (impulse if j else -impulse)
@@ -213,13 +189,8 @@ func apply_action(i: int, button: int, pressed: bool) -> void:
 				if stage == 3:
 					phase = 1
 
-func release_rope(automatic:=false) -> void:
-	if sling==Sling.RETURNING and not return_velocity.is_zero_approx():
-		# The solver may already have reflected the body on this frame.
-		pair[1-rock].linear_velocity=return_velocity.rotated(aim_offset)
-	sling = Sling.IDLE
+func release_rope() -> void:
 	link_push=0
-	sling_armed = false
 	linked = false
 	reeling = false
 
@@ -230,7 +201,6 @@ func attraction_held() -> bool:
 	return Input.is_key_pressed(KEYS[1-rock][5])
 
 func skills_for(i: int, warm: bool) -> String:
-	if sling!=Sling.IDLE: return "保持固定" if i==rock else "方向键瞄准 · 自动松绳"
 	var key := "E" if warm else "K"
 	if i == rock:
 		return key + ("  按住收绳" if linked else "  挂绳")
@@ -248,10 +218,10 @@ func _physics_process(dt: float) -> void:
 	var a = pair[0]
 	var b = pair[1]
 	for i in 2:
-		pair[i].axis = 0.0 if sling!=Sling.IDLE else signf(direction(i).x)
+		pair[i].axis = signf(direction(i).x)
 	if linked and reeling:
 		length_px = maxf(tuning.LINK_MIN_LENGTH,length_px-tuning.REEL_SPEED*dt)
-		if pair[rock].anchored and length_px<=tuning.LINK_MIN_LENGTH: sling_armed=true
+
 	var delta_pos: Vector2 = b.position-a.position
 	gap = delta_pos.length()
 	var n := delta_pos.normalized()
@@ -259,20 +229,12 @@ func _physics_process(dt: float) -> void:
 	var tension := 0.0
 	# A slack tether only catches the pair at its limit.
 	var stretch := gap - rope_length()
-	if sling != Sling.IDLE:
-		sling_time -= dt
-		if sling == Sling.RETURNING and stretch <= 0:
-			release_rope(true)
-		elif sling_time <= 0 or (sling == Sling.RETURNING and speed >= 0):
-			sling = Sling.IDLE
-		elif sling == Sling.STRETCH and stretch > 0 and speed < 0:
-			sling = Sling.RETURNING
 	if linked and stretch > 0:
-		tension = maxf(0, tuning.LINK_STIFFNESS*stretch+tuning.LINK_DAMPING*speed) if sling == Sling.IDLE else maxf(0,tuning.SLING_STIFFNESS*stretch+tuning.SLING_DAMPING*speed)
+		tension = maxf(0, tuning.LINK_STIFFNESS*stretch+tuning.LINK_DAMPING*speed)
 	var pull := 0.0
-	var pushing:=linked and (link_push>0 or sling!=Sling.IDLE)
+	var pushing:=linked and link_push>0
 	link_push=maxf(0,link_push-dt)
-	sucking = not pushing and sling==Sling.IDLE and stage >= 2 and attraction_held() and (linked or gap <= tuning.ATTRACT_RANGE)
+	sucking = not pushing and stage >= 2 and attraction_held() and (linked or gap <= tuning.ATTRACT_RANGE)
 	if sucking:
 		# Each free end targets its half of the separation around the midpoint.
 		var free_pair:bool=not a.anchored and not b.anchored
@@ -281,19 +243,10 @@ func _physics_process(dt: float) -> void:
 	for i in 2:
 		# Only the passive spring uses the role multiplier.
 		var response := 1.0 if sucking or stage < 5 else (0.55 if i == rock else 1.15)
-		var force := n * minf(pull + tension * response,tuning.MAX_PULL_ACCEL if sling == Sling.IDLE else tuning.SLING_MAX_ACCEL)
+		var force := n * minf(pull + tension * response,tuning.MAX_PULL_ACCEL)
 		var p = pair[i]
 		p.pressure = maxf(0,(cooldown-0.35)*3)
-		p.drive(force if i == 0 else -force,dt,cooldown>0 or sling!=Sling.IDLE,linked,sucking and not pair[rock].anchored,pushing)
-		if i != rock and sling == Sling.RETURNING:
-			# Aim separately so steering cannot turn the return into an orbit.
-			var target := direction(i)
-			var v: Vector2 = p.linear_velocity
-			if v.dot(pair[rock].position-p.position)>0:
-				return_velocity=v
-			if target != Vector2.ZERO and v.length() > 80:
-				var angle := v.rotated(aim_offset).angle_to(target)
-				aim_offset += clampf(angle,-tuning.SLING_STEER_RATE*dt,tuning.SLING_STEER_RATE*dt)
+		p.drive(force if i == 0 else -force,dt,cooldown>0,linked,sucking and not pair[rock].anchored,pushing)
 		p.queue_redraw()
 	if done > 0:
 		done -= dt
@@ -334,29 +287,32 @@ func teach() -> void:
 			if phase and not pair[1-turn].anchored:
 				done = 1.4
 
+const PLAYER_NAMES := ["粉色","蓝色"]
+
+func role_hint(text:String) -> String:
+	return text.format({"anchor":PLAYER_NAMES[rock],"swing":PLAYER_NAMES[1-rock]})
+
 func message() -> String:
 	if done > 0:
-		return ["换位成功！","连上了！蒲苇再按一次就能松绳。","按住靠近，松手停拉。","飞起来了！有高度差时，互斥能把人送得更高。","换一位来当支点吧。" if turn == 0 else "现在去试试跨过悬崖吧！"][stage]
+		return ["换位成功！","连上了！粉色再按一次就能松绳。","按住靠近，松手停拉。","飞起来了！有高度差时，互斥能把人送得更高。","换一位来当支点吧。" if turn == 0 else "现在去试试跨过悬崖吧！"][stage]
 	match stage:
 		0: return "按 D 助跑，W 跳过搭档。踩到头顶还能再跳。"
 		1: return "相距 %d px 内，按 E 或 K 自动挂绳。" % tuning.LINK_RANGE
-		2: return "蒲苇按住 Q 吸引，试着把彼此拉近。"
+		2: return "粉色按住 Q 吸引，试着把彼此拉近。"
 		3:
 			if not linked and gap > tuning.REPEL_RANGE:
 				return "离得太远啦！按住 Q 吸引，靠近后松手再试。"
-			return "蒲苇按 W 跳起，刚离地时点一下 C 互斥，借力冲高！"
+			return "粉色按 W 跳起，刚离地时点一下 C 互斥，借力冲高！"
 		4:
-			if rock != 1-turn: return "按 Tab 交换能力，让另一位成为磐石。"
+			if rock != 1-turn: return "按 Tab 交换能力，让另一位来固定。"
 			var key := "S" if rock == 0 else "↓"
-			return "再按 %s 解除固定。" % key if phase else "磐石按 %s 固定自己。" % key
+			return "再按 %s 解除固定。" % key if phase else "%s按 %s 固定自己。" % [PLAYER_NAMES[rock],key]
 	if linked:
-		if not pair[rock].anchored: return "磐石在斜上方固定，蒲苇从下方摆过。"
-		if sling == Sling.STRETCH: return "拉伸中，按住想飞去的方向。"
-		if sling == Sling.RETURNING: return "回弹！方向键瞄准，回到原长自动松绳。"
-		return "蒲苇点互斥拉伸，回弹时按方向，回到原长自动松绳。"
+		if not pair[rock].anchored: return role_hint("{anchor}在斜上方固定，{swing}从下方荡过。")
+		return role_hint("{swing}点按互斥借力，Tab 交换后再固定，接搭档上来。")
 	if maxf(pair[0].position.x,pair[1].position.x)>820:
-		return "让先到的人当磐石，在岸边固定。蒲苇向右跳并吸引。"
-	return "按 E 或 K 自动挂绳。磐石跳到斜上方固定。"
+		return "先到的人在岸边固定，搭档向右跳并吸引。"
+	return role_hint("按 E 或 K 自动挂绳。{anchor}跳到斜上方固定。")
 
 func label(s: String,x: float,y: float,size: int,color := INK) -> void:
 	var width := font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x

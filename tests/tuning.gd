@@ -21,7 +21,6 @@ func run() -> void:
 		keys([])
 		await physics_frame
 	for distance in [88,120,165]:
-		var peaks:=[]
 		for incoming in [-450,0,450]:
 			room.reset_room(5)
 			for i in 2:
@@ -35,13 +34,7 @@ func run() -> void:
 			room.apply_action(1,4,false)
 			room.pair[0].linear_velocity=Vector2(0,incoming)
 			room.apply_action(0,6,true)
-			if room.sling!=room.Sling.STRETCH: return fail("Arm")
-			var peak:=0.0
-			for tick in 25:
-				await physics_frame
-				peak=maxf(peak,room.gap)
-			peaks.append(peak)
-		print("peak ",distance," ",peaks)
-		if peaks.max()-peaks.min()>1: return fail("Variable peak")
+			var expected:float=incoming+room.tuning.REPEL_IMPULSE
+			if absf(room.pair[0].linear_velocity.y-expected)>0.1: return fail("Repel changed with rope length or speed")
 	print("PASS tuning")
 	quit()

@@ -13,9 +13,9 @@ const CLUES := [
 	"先别固定。跳到搭档头顶，再跳一次。",
 	"先上去的人在台沿跳起固定，搭档跳起吸引。",
 	"第二级可互斥，或在缺口上方固定、收绳荡过。",
-	"想拿心？磐石站到盖板上，蒲苇从侧面荡入。",
-	"右柱跳到磐石右上方，点互斥弹向斜板。",
-	"先到终点的人换成磐石，在台沿固定，接搭档上来。"
+	"想拿心？{anchor}站到盖板上，{swing}从侧面荡入。",
+	"{swing}从右柱跳到{anchor}右上方，点互斥弹向斜板。",
+	"先到终点的人按 Tab 换能力，在台沿固定，接搭档上来。"
 ]
 var heart_holder := -1
 var bounce_time := 0.0
@@ -26,18 +26,31 @@ const BOARD := Vector2(272,23)
 const BOARD_AXIS := Vector2(0.6,0.8)
 const NORMAL := Vector2(-0.8,0.6)
 const BOARD_SIZE := 46
+const ROOM_ICONS := {7:"磁铁",PULLEY:"天平",HAMMER:"鸭锤"}
+var stamps:=preload("res://icons.gd").new()
 const AWARDS := {
-	"怦然心动":"收集第一颗爱心",
-	"偏心":"搭档固定并连着绳子时，拿到凹槽里的爱心",
-	"扶摇直上九万里":"借右侧弹力板飞起",
-	"坚定不移":"挂绳后连续固定 5 秒",
-	"反复拉扯":"在同一局建立 3 次连接",
-	"这颗给你":"把捡到的心送给搭档",
-	"You jump, I jump":"相隔不到 0.15 秒一起起跳",
-	"一路同行":"带着唯一的心，一起走到终点"
+	"怦然心动":"第一关，从盖板下荡出那颗心",
+	"扶‘腰’直上九万里":"第一关，被斜板弹飞。腰还好吗？",
+	"这颗给你":"第一次把心送给搭档",
+	"爱情买卖":"同一颗心转手三次，拒收运费",
+	"钉子户":"连着绳子固定十秒，谁劝都不搬",
+	"反复拉扯":"一局挂绳五次，你俩到底分不分？",
+	"You jump, I jump":"两人起跳相差不到 0.15 秒",
+	"坚‘钉’不移":"当支点时被真锤敲飞",
+	"淡定，演的":"心锁还没开，稳当支点扛过假锤",
+	"第二件半价":"同一局里，两人都被斜板弹飞",
+	"偏心":"心送到最右边没人收，又送回最左边",
+	"双人刺身":"同一局里，两个人都扎过地刺"
+}
+const SECRETS := {
+	"第二件半价":"这块斜板有双人优惠。",
+	"偏心":"收件人不在，能原路退回吗？",
+	"双人刺身":"一人一份，谁也别替谁吃。"
 }
 
+var bounced:=[false,false]
 var badges := []
+var gifts:=0
 var links := 0
 var held_time := 0.0
 var last_jump := [-1.0,-1.0]
@@ -45,23 +58,20 @@ var last_jump := [-1.0,-1.0]
 func next_room() -> int:
 	match stage:
 		4: return SWING_LESSON
-		SWING_LESSON: return SLING_LESSON
-		SLING_LESSON: return 7
+		SWING_LESSON: return 7
 	return super()
 
-func release_rope(automatic:=false) -> void:
-	if stage==SWING_LESSON and phase==1 and sling==Sling.IDLE and pair[rock].anchored and not pair[1-rock].grounded:
+func release_rope() -> void:
+	if stage==SWING_LESSON and phase==1 and pair[rock].anchored and not pair[1-rock].grounded:
 		phase=2
-	if stage==SLING_LESSON and automatic and sling_armed and absf(aim_offset)>0.01:
-		phase=2
-	super(automatic)
+	super()
 
 func teach() -> void:
 	if not rope_lesson():
 		super()
 		return
 	var reed:=pair[1-rock]
-	if stage==SWING_LESSON and linked and sling==Sling.IDLE and pair[rock].anchored and not reed.grounded and gap>=length_px-3 and reed.linear_velocity.x>50:
+	if stage==SWING_LESSON and linked and pair[rock].anchored and not reed.grounded and gap>=length_px-3 and reed.linear_velocity.x>50:
 		phase=1
 	if phase==2 and not linked and reed.grounded and reed.position.x>=820 and absf(reed.position.y-514)<3:
 		done=1.6
@@ -69,24 +79,18 @@ func teach() -> void:
 func message() -> String:
 	if not rope_lesson(): return super()
 	var reed:=pair[1-rock]
-	if done>0: return "手动松绳成功！下一步练自动发射。" if stage==SWING_LESSON else "弹弓发射成功！准备进入心有引力。"
-	if rock!=1 or not pair[rock].anchored or reed.position.y>580: return "按 R 重试本段，让蓝色磐石固定在峡谷上方。"
+	if done>0: return "手动松绳成功！准备进入心有引力。"
+	if rock!=1 or not pair[rock].anchored or reed.position.y>580: return "按 R 重试本段，让蓝色固定在峡谷上方。"
 	if phase==2 and not linked: return "落到右岸金色标记处。没落稳，按 R 再来一次。"
-	if stage==SWING_LESSON:
-		if not linked:
-			if reed.position.x>540: return "要在空中按 E 松绳。按 R 回到出发台再试。"
-			return "蓝色已固定。暖色按 E 挂绳，再按住 D 走出平台。"
-		if reed.grounded and reed.position.x>=820: return "到岸前就要按 E 松绳。按 R 再试一次。"
-		if sling!=Sling.IDLE: return "本段练普通荡绳，不用互斥。按 R 重试。"
-		if phase==1 and reed.position.x>680 and reed.linear_velocity.x>0: return "现在按 E 松绳，继续按住 D 落到右岸。"
-		return "暖色按住 D 向右荡，越过最低点后按 E 手动松绳。"
-	if not linked: return "按 R 重试。收紧后按 C，按住 D 瞄准，别按 E。"
-	if sling!=Sling.IDLE: return "暖色按住 D 瞄准右岸，绳子缩回原长会自动松开。"
-	if not sling_armed: return "已挂绳。蓝色磐石按住 K 收到最短，再松开 K。"
-	return "暖色点按 C 拉伸，同时按住 D 瞄准，自动松绳。"
+	if not linked:
+		if reed.position.x>540: return "要在空中按 E 松绳。按 R 回到出发台再试。"
+		return "蓝色已固定。粉色按 E 挂绳，再按住 D 走出平台。"
+	if reed.grounded and reed.position.x>=820: return "到岸前就要按 E 松绳。按 R 再试一次。"
+	if phase==1 and reed.position.x>680 and reed.linear_velocity.x>0: return "现在按 E 松绳，继续按住 D 落到右岸。"
+	return "粉色按住 D 向右荡，越过最低点后按 E 手动松绳。"
 
 
-func build_demo() -> void:
+func reset_progress() -> void:
 	guide_step=0
 	guide_left=0
 	stalled=0
@@ -95,8 +99,13 @@ func build_demo() -> void:
 	heart_holder = -1
 	last_jump = [-1.0,-1.0]
 	bounce_time = 0
+	gifts=0
+	bounced.fill(false)
 	links = 0
 	held_time = 0
+
+func build_demo() -> void:
+	reset_progress()
 	for step in STEPS:
 		block(Rect2(step[0]*4,step[1]*4,step[2]*4,400))
 	block(LID)
@@ -106,33 +115,44 @@ func build_demo() -> void:
 func at_exit(p: RigidBody2D) -> bool:
 	return p.position.x>=752 and p.position.x<=932 and absf(p.position.y-EXIT_Y)<3 and absf(p.linear_velocity.y)<5
 
-func award(title: String) -> void:
+var badge_title:=""
+var badge_extra:=0
+var badge_left:=0.0
+var badge_view:=Node2D.new()
+
+func award(title:String) -> void:
 	if title in badges: return
 	badges.append(title)
-	badge_queue.append(title)
-	if badge_queue.size()==1: badge_left=4.0
+	# Independent discoveries share one toast. Never queue a second wave.
+	if badge_title.is_empty():
+		badge_left=4.0
+		badge_title=title
+		badge_extra=0
+	else:
+		badge_extra+=1
+		if title in SECRETS:
+			badge_title=title
+			badge_left=4.0
 	badge_view.queue_redraw()
 
-var badge_queue: Array[String] = []
-var badge_left := 0.0
-var badge_view := Node2D.new()
-
 func tick_badges(dt:float) -> void:
-	if badge_queue.is_empty(): return
+	if badge_title.is_empty(): return
 	badge_left-=dt
 	if badge_left<=0:
-		badge_queue.pop_front()
-		badge_left=4.0
+		badge_title=""
 		badge_view.queue_redraw()
 
 func draw_badge() -> void:
-	if badge_queue.is_empty(): return
-	var title:=badge_queue[0]
-	badge_view.draw_rect(Rect2(956,4,312,64),DARK)
-	badge_view.draw_rect(Rect2(956,4,5,64),GOLD)
-	badge_view.draw_string(font,Vector2(972,30),"成就解锁",0,-1,17,GOLD)
-	badge_view.draw_string(font,Vector2(1056,30),title,0,-1,22,IVORY)
-	badge_view.draw_string(font,Vector2(972,56),AWARDS[title],0,-1,16,IVORY)
+	if badge_title.is_empty(): return
+	var secret:=badge_title in SECRETS
+	var accent:=ROSE if secret else GOLD
+	badge_view.draw_rect(Rect2(844,4,424,68),DARK)
+	badge_view.draw_rect(Rect2(844,4,5,68),accent)
+	stamps.paint(badge_view,badge_title,Vector2(859,14),3)
+	badge_view.draw_string(font,Vector2(916,30),"隐藏成就" if secret else "成就解锁",0,-1,17,accent)
+	badge_view.draw_string(font,Vector2(998,30),badge_title,0,-1,22,IVORY)
+	badge_view.draw_string(font,Vector2(916,56),AWARDS[badge_title],0,-1,16,IVORY)
+	if badge_extra>0: badge_view.draw_string(font,Vector2(1228,30),"+%d" % badge_extra,0,-1,17,GOLD)
 
 func update_clue(dt:float) -> void:
 	guide_left=maxf(0,guide_left-dt)
@@ -158,23 +178,24 @@ func update_clue(dt:float) -> void:
 		if stalled>=12: guide_left=4.5
 
 func _physics_process(dt: float) -> void:
-	if stage!=7 or finished:
+	if not campaign() or finished:
 		super(dt)
 		return
-	update_clue(dt)
+	if stage==7: update_clue(dt)
 	bounce_time=maxf(0,bounce_time-dt)
 	if linked and not was_linked:
 		links+=1
-		if links>=3: award("反复拉扯")
+		if links==5: award("反复拉扯")
 	held_time = held_time+dt if linked and pair[rock].anchored else 0.0
-	if held_time>=5: award("坚定不移")
+	if held_time>=10: award("钉子户")
 	super(dt)
 	for i in 2:
 		var p=pair[i]
 		if p.grounded and p.linear_velocity.y < -300 and not p.anchored:
 			last_jump[i]=elapsed
 			if elapsed-last_jump[1-i]<0.15: award("You jump, I jump")
-		# Swept contact against the visible face, including fast slingshots.
+		if stage!=7: continue
+		# Swept contact against the visible face, including high-speed impacts.
 		var offset: Vector2 = p.position-BOARD*4
 		var distance := offset.dot(NORMAL)
 		var along := offset.dot(BOARD_AXIS)
@@ -182,10 +203,9 @@ func _physics_process(dt: float) -> void:
 		if not p.anchored and closing>0 and along>=0 and along<=BOARD_SIZE*4 and distance>=0 and distance<=24+closing*dt:
 			bounce_time=0.14
 			p.linear_velocity=Vector2(-430,(EXIT_Y-p.position.y)/0.7-225)
-			award("扶摇直上九万里")
-	if heart_holder==-1: check_swing()
-
-	if finished and heart_holder!=-1: award("一路同行")
+			bounced[i]=true
+			award("第二件半价" if bounced[1-i] else "扶‘腰’直上九万里")
+	if stage==7 and heart_holder==-1: check_swing()
 
 func first_step() -> bool:
 	return stage==7 and guide_step==0 and maxf(pair[0].position.x,pair[1].position.x)<216
@@ -198,7 +218,7 @@ func check_swing() -> void:
 	var reed:=pair[1-rock]
 	var anchor:=pair[rock]
 	var pos:=reed.position
-	if not linked or not anchor.anchored or reed.grounded or sucking or sling!=Sling.IDLE or pos.y<anchor.position.y+48:
+	if not linked or not anchor.anchored or reed.grounded or sucking or pos.y<anchor.position.y+48:
 		swing_side=0
 		return
 	if pos.y<LID.end.y: return
@@ -210,16 +230,15 @@ func check_swing() -> void:
 	if swing_side*tangent.x>50 and gap>=length_px-2 and pos.distance_to(HEART*4)<=40:
 		heart_holder=1-rock
 		award("怦然心动")
-		award("偏心")
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if stage==7 and event.pressed and not event.echo and event.keycode in [KEY_F,KEY_H]:
-		apply_action(0 if event.keycode==KEY_F else 1,GIFT,true)
+	if campaign() and event.pressed and not event.echo and event.keycode==KEY_G:
+		if heart_holder>=0: apply_action(heart_holder,GIFT,true)
 		return
 	super(event)
 
 func apply_action(i: int, button: int, pressed: bool) -> void:
-	if stage==7 and pressed:
+	if campaign() and pressed:
 		attempting=true
 		if first_step() and button in [3,6]:
 			hint("先踩头跳上矮台，落稳后再用技能。")
@@ -227,22 +246,33 @@ func apply_action(i: int, button: int, pressed: bool) -> void:
 		if button in [3,4,SWAP]: swing_side=0
 	if button!=GIFT:
 		super(i,button,pressed)
-	elif pressed and stage==7 and not finished and heart_holder==i:
+	elif pressed and campaign() and not finished and heart_holder==i:
 		heart_holder=1-i
-		award("这颗给你")
+		gifts+=1
+		if gifts==1: award("这颗给你")
+		elif gifts==3: award("爱情买卖")
 
 func draw_album() -> void:
 	draw_set_transform(Vector2.ZERO,0,Vector2(4,4))
 	draw_texture(SKY,Vector2.ZERO)
 	draw_set_transform(Vector2.ZERO)
-	panel(200,54,880,612)
-	label("双人成就    %d / %d" % [badges.size(),AWARDS.size()],640,120,34,GOLD)
-	var y:=184
-	for title in AWARDS:
-		label(("✦  " if title in badges else "◇  ")+title,395,y,21,GOLD if title in badges else IVORY)
-		label(AWARDS[title],783,y,18,IVORY)
-		y+=54
-	label("本次运行保留   ·   任意键返回",640,630,18,GOLD)
+	panel(100,32,1080,656)
+	label("双人成就    %d / %d" % [badges.size(),AWARDS.size()],640,89,32,GOLD)
+	for i in AWARDS.size():
+		var title:String=AWARDS.keys()[i]
+		var earned:=title in badges
+		var secret:=title in SECRETS
+		var masked:=secret and not earned
+		var pos:=Vector2(128+(i%3)*344,114+(i/3)*132)
+		draw_rect(Rect2(pos,Vector2(336,122)),Color("53405b") if earned else Color("413756"))
+		if secret: draw_rect(Rect2(pos,Vector2(336,4)),ROSE)
+		stamps.paint(self,"秘密" if masked else title,pos+Vector2(12,10),4,earned)
+		var status:="已获得" if earned else "未获得"
+		if secret: status="0%d   隐藏成就   ·   %s" % [SECRETS.keys().find(title)+1,status]
+		draw_string(font,pos+Vector2(84,36),status,0,-1,15,LEAF if earned else (ROSE if secret else Color("b7a4be")))
+		draw_string(font,pos+Vector2(84,65),"？？？" if masked else title,0,-1,22,GOLD if earned else IVORY)
+		draw_string(font,pos+Vector2(16,103),SECRETS[title] if masked else AWARDS[title],0,-1,17,Color("eadbf0"))
+	label("本次运行保留   ·   任意键返回",640,665,17,GOLD)
 
 # Palette shared by the cliff edges, gate and rebound shield.
 const MOSS := Color("478582")
@@ -374,29 +404,18 @@ func _draw() -> void:
 	draw_pair()
 	draw_set_transform(Vector2.ZERO)
 	if finished: return
-	panel(26,20,232,46)
-	label("01    心 有 引 力",142,51,21,IVORY)
-	if badge_queue.is_empty():
+	draw_controls(guiding)
+
+func draw_controls(guiding:=false) -> void:
+	panel(26,20,250,46)
+	stamps.paint(self,ROOM_ICONS[stage],Vector2(36,27),2)
+	label(ROOM_NAMES[stage],170,51,21,IVORY)
+	if badge_title.is_empty():
 		panel(964,16,292,42)
 		label("R 重试   Esc 首页   成就 %d/%d" % [badges.size(),AWARDS.size()],1110,44,17,IVORY)
-	if guiding or notice_time>0:
-		var tip:String=notice if notice_time>0 else CLUES[guide_step]
+	if stage==7 and (guiding or notice_time>0):
+		var tip:String=notice if notice_time>0 else role_hint(CLUES[guide_step])
 		var width:=int(font.get_string_size(tip,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x)+36
 		panel(206,156,width,44)
 		label(tip,206+width/2,185,18,GOLD if notice_time>0 else IVORY)
-	draw_rect(Rect2(0,600,1280,120),Color("29253f"))
-	for i in 2:
-		var x:=231+i*818
-		var warm:=i==0 or local_slot>=0
-		var role:="磐石" if i==rock else "蒲苇"
-		var move:="A D 移动    W 跳" if warm else "← → 移动    ↑ 跳"
-		if i==rock: move+=("    S" if warm else "    ↓")+(" 解除" if pair[i].anchored else " 固定")
-		if local_slot>=0 and i!=local_slot: move="搭档"
-		label(role+"    "+move,x,646,20,COLORS[i])
-		if move!="搭档": label(skills_for(i,warm),x,687,18,IVORY)
-	label("Tab   交换能力",640,646,19,GOLD)
-	var state:="弹弓就绪" if sling_armed else "绳长 %d" % length_px if linked else "相距 %d" % gap
-	if heart_holder>=0:
-		state=("暖色" if heart_holder==0 else "蓝色")+"持心"
-		if local_slot<0 or local_slot==heart_holder: state+=("    F" if heart_holder==0 or local_slot>=0 else "    H")+" 送给搭档"
-	label(state,640,686,18,IVORY)
+	draw_skill_panels(heart_holder,badge_title.is_empty())

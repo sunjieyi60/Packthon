@@ -24,7 +24,7 @@ func run() -> void:
 		if tick%20==0: print(tick," ",room.pair[0].position,room.pair[1].position)
 		if room.finished: break
 	keys([])
-	if room.heart_holder!=-1 or not room.finished or "扶摇直上九万里" not in room.badges:
+	if room.heart_holder!=-1 or not room.finished or "扶‘腰’直上九万里" not in room.badges:
 		quit(1)
 		return
 	room.enter(0)
@@ -61,7 +61,7 @@ func run() -> void:
 	if room.heart_holder!=0:
 		quit(1)
 		return
-	gift.keycode=KEY_F
+	gift.keycode=KEY_G
 	room._unhandled_key_input(gift)
 	if room.heart_holder!=1 or "这颗给你" not in room.badges:
 		quit(1)

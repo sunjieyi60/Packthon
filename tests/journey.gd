@@ -22,6 +22,15 @@ func run() -> void:
 	if not room.home:
 		fail("drag cancel")
 		return
+	for i in room.ROOMS.size():
+		mouse.position=room.shortcut(i).get_center()
+		for pressed in [true,false]:
+			mouse.pressed=pressed
+			room._unhandled_input(mouse)
+		if room.home or room.stage!=room.ROOMS[i]:
+			fail("level shortcut")
+			return
+		room.show_home()
 	await tap(KEY_C)
 	if not room.album:
 		fail("shortcut")
@@ -56,9 +65,6 @@ func run() -> void:
 				8:
 					want=[KEY_D]
 					if t<0.38 or (room.phase==1 and room.pair[0].position.x>718): want.append(KEY_E)
-				9:
-					if t<0.85: want=[KEY_K]
-					elif t>1.3 and t<1.85: want=[KEY_C,KEY_D]
 				7:
 					keys([])
 					await tap(KEY_ESCAPE)

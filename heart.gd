@@ -1,5 +1,6 @@
 extends RigidBody2D
 
+const GRAVITY_SCALE := 0.64
 const TERRAIN := 1
 const PLAYER := 2
 var tuning:Dictionary
@@ -16,7 +17,7 @@ var pressure := 0.0
 
 func setup(index: int) -> void:
 	side = index
-	gravity_scale = 0.64
+	gravity_scale = GRAVITY_SCALE
 	tint = Color("ff719e") if side == 0 else Color("538eee")
 	lock_rotation = true
 	linear_damp_mode = DAMP_MODE_REPLACE
@@ -46,14 +47,16 @@ func drive(force: Vector2, dt: float, boosted: bool, tethered: bool, attracting:
 	if anchored:
 		return
 	grounded = false
+	var floor_speed:=0.0
 	for item in get_colliding_bodies():
 		if item is RigidBody2D and item.collision_layer == PLAYER and item.position.y - position.y >= 39:
 			grounded = true
 		if item is StaticBody2D and item.is_in_group("floor"):
 			if item.global_position.y - item.get_child(0).shape.size.y/2 >= position.y + 21:
 				grounded = true
+				if item is AnimatableBody2D: floor_speed=PhysicsServer2D.body_get_state(item.get_rid(),PhysicsServer2D.BODY_STATE_LINEAR_VELOCITY).y
 	var v := linear_velocity
-	grace = 0.10 if grounded and v.y >= -1 else maxf(0,grace-dt)
+	grace = 0.10 if grounded and v.y >= floor_speed-1 else maxf(0,grace-dt)
 	if jump_buffer > 0 and grace > 0:
 		v.y = -JUMP_SPEED
 		grace = 0
@@ -62,7 +65,7 @@ func drive(force: Vector2, dt: float, boosted: bool, tethered: bool, attracting:
 	if attracting and axis==0:
 		# Manual braking must not erase the previous frame's attraction.
 		carried=false
-	elif grounded and v.y>=-1 and not pushing:
+	elif grounded and v.y>=floor_speed-1 and not pushing:
 		carried = false
 		if axis==0 or axis*v.x<0:
 			v.x=0
