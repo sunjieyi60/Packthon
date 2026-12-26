@@ -1,17 +1,23 @@
 extends RigidBody2D
 
+const TERRAIN := 1
+const PLAYER := 2
+var tuning:Dictionary
 var side: int
 var anchored := false
 var tint: Color
 var axis := 0.0
 var grace := 0.0
+const JUMP_SPEED := 310.0
 var jump_buffer := 0.0
 var grounded := false
+var carried := false
 var pressure := 0.0
 
 func setup(index: int) -> void:
 	side = index
-	tint = Color("ff785e") if side == 0 else Color("538eee")
+	gravity_scale = 0.64
+	tint = Color("ff719e") if side == 0 else Color("538eee")
 	lock_rotation = true
 	linear_damp_mode = DAMP_MODE_REPLACE
 	linear_damp = 0
@@ -26,36 +32,51 @@ func setup(index: int) -> void:
 	add_child(hit)
 
 func pin(value: bool) -> void:
+	carried = false
 	anchored = value
+	collision_layer = 0 if value else PLAYER
+	collision_mask = TERRAIN if value else TERRAIN | PLAYER
 	grace = 0
 	jump_buffer = 0
 	linear_velocity = Vector2.ZERO
 	freeze = value
 	queue_redraw()
 
-func drive(force: Vector2, dt: float) -> void:
+func drive(force: Vector2, dt: float, boosted: bool, tethered: bool, attracting: bool, pushing: bool) -> void:
 	if anchored:
 		return
 	grounded = false
 	for item in get_colliding_bodies():
+		if item is RigidBody2D and item.collision_layer == PLAYER and item.position.y - position.y >= 39:
+			grounded = true
 		if item is StaticBody2D and item.is_in_group("floor"):
 			if item.global_position.y - item.get_child(0).shape.size.y/2 >= position.y + 21:
 				grounded = true
 	var v := linear_velocity
 	grace = 0.10 if grounded and v.y >= -1 else maxf(0,grace-dt)
 	if jump_buffer > 0 and grace > 0:
-		v.y = -390
+		v.y = -JUMP_SPEED
 		grace = 0
 		jump_buffer = 0
 	jump_buffer = maxf(0,jump_buffer-dt)
-	if axis != 0:
-		# Preserve momentum when a partner pushes us beyond running speed.
-		if axis * v.x < 275:
-			v.x = move_toward(v.x, axis * 275, (1760 if grounded else 670) * dt)
+	if attracting and axis==0:
+		# Manual braking must not erase the previous frame's attraction.
+		carried=false
+	elif grounded and v.y>=-1 and not pushing:
+		carried = false
+		if axis==0 or axis*v.x<0:
+			v.x=0
+		v.x=move_toward(v.x,axis*275,tuning.GROUND_ACCEL*dt)
 	else:
-		v.x = move_toward(v.x, 0, (530 if grounded else 28) * dt)
+		# Keep launch momentum until landing, even after the rope is released.
+		if not force.is_zero_approx() or boosted or absf(v.x)>276:
+			carried=true
+		if axis==0:
+			v.x=move_toward(v.x,0,(tuning.AIR_DRAG if carried or tethered else tuning.AIR_BRAKE)*dt)
+		elif axis*v.x<275:
+			v.x=move_toward(v.x,axis*275,(tuning.GROUND_ACCEL if grounded else (1650 if not carried and not tethered and axis*v.x<0 else tuning.AIR_ACCEL))*dt)
 	v += force * dt
-	linear_velocity = v.limit_length(850)
+	linear_velocity = v.limit_length(tuning.BOOST_MAX_SPEED if boosted else tuning.MAX_SPEED)
 
 func _draw() -> void:
 	var white := Color("fffaf2")

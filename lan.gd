@@ -1,7 +1,7 @@
 extends Node
 ## One authoritative room. Only the host runs physics. Both roles use the warm key set.
 const PORT := 24567
-const VERSION := 1
+const VERSION := 11
 enum Mode { OFF, LOBBY, WAITING, JOINING, HOST, GUEST }
 var mode := Mode.OFF
 var peer: ENetMultiplayerPeer
@@ -16,7 +16,6 @@ var serial := 0
 var last_serial := -1
 var last_tick := -1
 var targets := []
-var last_aim := Vector2.LEFT
 var restart_time := 0
 var status := ""
 var ping := 0
@@ -54,7 +53,7 @@ func host() -> void:
 		return
 	mode = Mode.WAITING
 	multiplayer.multiplayer_peer = peer
-	status = "房间已开放，等待另一位邮差加入…"
+	status = "房间已开放，等待搭档加入…"
 
 func join(address: String) -> void:
 	if mode != Mode.LOBBY: return
@@ -101,18 +100,19 @@ func hello(version: int) -> void:
 func new_round() -> void:
 	epoch += 1
 	restart_time = Time.get_ticks_msec()
-	begin.rpc_id(guest,epoch)
 	start_level()
+	begin.rpc_id(guest,epoch,game.tuning)
 
 @rpc("authority","call_remote","reliable")
-func begin(number: int) -> void:
+func begin(number: int,values:Dictionary) -> void:
 	if mode not in [Mode.JOINING,Mode.GUEST]: return
 	mode = Mode.GUEST
 	epoch = number
 	start_level()
+	game.tuning=values
 
 func start_level() -> void:
-	game.enter(1)
+	game.enter(0)
 	game.local_slot = 0 if mode==Mode.HOST else 1
 	if mode==Mode.GUEST:
 		for p in game.pair: p.freeze=true
@@ -121,7 +121,6 @@ func start_level() -> void:
 	last_serial=-1
 	remote_dir=Vector2.ZERO
 	remote_pull=false
-	last_aim=Vector2.LEFT
 	actions.clear()
 	targets.clear()
 
@@ -132,30 +131,27 @@ func key(ev: InputEventKey) -> void:
 			if Time.get_ticks_msec()-restart_time>450: new_round()
 		else: retry.rpc_id(1,epoch)
 		return
-	var button: int = game.KEYS[0].find(ev.keycode)
-	if button not in [2,3,4,6] or (not ev.pressed and button!=4) or game.finished: return
+	var button: int = game.GIFT if ev.keycode==KEY_F else game.SWAP if ev.keycode==KEY_TAB else game.KEYS[0].find(ev.keycode)
+	if button not in [2,3,4,6,game.SWAP,game.GIFT] or (not ev.pressed and button!=4) or game.finished: return
 	if mode==Mode.HOST:
-		actions.append([0,button,ev.pressed,game.direction(0)])
+		actions.append([0,button,ev.pressed])
 	else:
 		serial+=1
-		var d: Vector2 = game.direction(0)
-		if button==4 and ev.pressed: last_aim=game.aim[1]
-		if d!=Vector2.ZERO: last_aim=d
-		action.rpc_id(1,epoch,serial,button,ev.pressed,last_aim)
+		action.rpc_id(1,epoch,serial,button,ev.pressed)
 
 func from_guest(number: int) -> bool:
 	return mode==Mode.HOST and number==epoch and multiplayer.get_remote_sender_id()==guest
 
 @rpc("any_peer","call_remote","reliable")
 func retry(number: int) -> void:
-	if from_guest(number) and Time.get_ticks_msec()-restart_time>450: new_round()
+	if not game.finished and from_guest(number) and Time.get_ticks_msec()-restart_time>450: new_round()
 
 @rpc("any_peer","call_remote","reliable")
-func action(number: int, seq: int, button: int, pressed: bool, d: Vector2) -> void:
-	if not from_guest(number) or seq<=last_serial or not d.is_finite(): return
-	if button not in [2,3,4,6] or actions.size()>=24: return
+func action(number: int, seq: int, button: int, pressed: bool) -> void:
+	if not from_guest(number) or seq<=last_serial: return
+	if button not in [2,3,4,6,game.SWAP,game.GIFT] or actions.size()>=24: return
 	last_serial=seq
-	actions.append([1,button,pressed,d.normalized()])
+	actions.append([1,button,pressed])
 
 @rpc("any_peer","call_remote","unreliable_ordered",1)
 func held(number: int, d: Vector2, pull: bool) -> void:
@@ -171,9 +167,15 @@ func before_step() -> void:
 	for cmd in actions:
 		if game.finished: break
 		var i: int=cmd[0]
-		if cmd[1]==4 and cmd[3]!=Vector2.ZERO: game.aim[i]=cmd[3]
 		game.apply_action(i,cmd[1],cmd[2])
 	actions.clear()
+
+func send_turn(step:int,text:String,skip:bool) -> void:
+	if mode==Mode.GUEST: turn_request.rpc_id(1,epoch,step,text,skip)
+
+@rpc("any_peer","call_remote","reliable")
+func turn_request(number:int,step:int,text:String,skip:bool) -> void:
+	if from_guest(number): game.talk.accept(1,step,text,skip)
 
 func send_world() -> void:
 	if not multiplayer.get_peers().has(guest): return
@@ -181,14 +183,15 @@ func send_world() -> void:
 	for p in game.pair:
 		bodies.append([p.position,p.linear_velocity,p.anchored,p.grounded])
 	world.rpc_id(guest,epoch,Engine.get_physics_frames(),bodies,
-		[game.linked,game.sucking,game.aiming,game.aim,game.cooldown,game.face,
-		game.reached,game.assist,game.finished,game.burst_origin,game.sever,
-		game.notice if game.notice_time>0 else ""])
+		[game.linked,game.sucking,game.reeling,game.length_px,game.cooldown,game.face,
+		game.reached,game.elapsed,game.finished,game.burst_origin,game.sever,
+		game.notice if game.notice_time>0 else "",game.rock,game.sling,game.heart_holder,game.links,game.badges,game.bounce_time,game.talk.step,game.talk.question,game.talk.answer,game.talk.skipped,game.guide_step,game.guide_left,game.sling_armed,game.aim_offset])
 
 @rpc("authority","call_remote","unreliable_ordered",2)
 func world(number: int,tick: int,bodies: Array,state: Array) -> void:
 	if mode!=Mode.GUEST or epoch!=number or tick<=last_tick: return
 	last_seen=Time.get_ticks_msec()
+	var initial:=last_tick<0
 	last_tick=tick
 	targets=bodies
 	for i in 2:
@@ -198,23 +201,39 @@ func world(number: int,tick: int,bodies: Array,state: Array) -> void:
 		p.linear_velocity=bodies[i][1]
 	game.linked=state[0]
 	game.sucking=state[1]
-	game.aiming=state[2]
-	game.aim=state[3]
+	game.reeling=state[2]
+	game.length_px=state[3]
 	game.cooldown=state[4]
 	game.face=state[5]
 	game.reached=state[6]
-	game.assist=state[7]
+	game.elapsed=state[7]
 	game.finished=state[8]
 	game.burst_origin=state[9]
 	game.sever=state[10]
 	game.notice=state[11]
+	game.rock=state[12]
+	game.sling=state[13]
+	game.heart_holder=state[14]
+	game.links=state[15]
+	for title in state[16]:
+		if initial and title not in game.badges: game.badges.append(title)
+		else: game.award(title)
+	game.bounce_time=state[17]
+	game.talk.step=state[18]
+	game.talk.question=state[19]
+	game.talk.answer=state[20]
+	game.talk.skipped=state[21]
+	game.guide_step=state[22]
+	game.guide_left=state[23]
+	game.sling_armed=state[24]
+	game.aim_offset=state[25]
+	game.talk.refresh()
 	game.notice_time=0 if game.notice=="" else 0.2
 
 func guest_step(dt: float) -> void:
 	var d: Vector2=game.direction(0)
-	if d!=Vector2.ZERO and Input.is_key_pressed(KEY_Q): last_aim=d
 	if multiplayer.get_peers().has(1):
-		held.rpc_id(1,epoch,d,Input.is_key_pressed(KEY_E))
+		held.rpc_id(1,epoch,d,Input.is_key_pressed(KEY_Q))
 	game.clock+=dt
 	if game.finished: game.guide_time+=dt
 	for i in targets.size():

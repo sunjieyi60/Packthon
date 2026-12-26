@@ -11,56 +11,73 @@ func tap(key: Key) -> void:
 func run() -> void:
 	room = load("res://main.tscn").instantiate()
 	root.add_child(room)
-	await tap(KEY_ENTER)
+	var mouse:=InputEventMouseButton.new()
+	mouse.button_index=MOUSE_BUTTON_LEFT
+	mouse.position=room.card(0).get_center()
+	mouse.pressed=true
+	room._unhandled_input(mouse)
+	mouse.position=Vector2(800,400)
+	mouse.pressed=false
+	room._unhandled_input(mouse)
+	if not room.home:
+		fail("drag cancel")
+		return
+	await tap(KEY_C)
+	if not room.album:
+		fail("shortcut")
+		return
+	await tap(KEY_ESCAPE)
+	await tap(KEY_Q)
 	if room.home or room.stage != 0:
 		fail("home")
 		return
-	for f in 1800:
+	for f in 2600:
 		await physics_frame
 		var want := []
 		var t: float = room.elapsed
 		if room.done <= 0 and t>0.25:
 			match room.stage:
 				0: want = [KEY_D,KEY_W] if t>0.53 else [KEY_D]
-				1:
-					if t < 0.45:
-						want = [KEY_Q,KEY_A]
-					elif t < 0.58:
-						if room.linked:
-							fail("miss")
-							return
-					elif t < 0.85:
-						want = [KEY_Q,KEY_D]
+				1: want = [KEY_E]
 				2:
 					if t < 0.42:
-						want = [KEY_J,KEY_LEFT]
+						want = [KEY_K]
 					elif room.linked:
 						fail("range")
 						return
 					elif t>0.55:
-						want = [KEY_K]
-				3: want = [KEY_UP] if t<0.4 else [KEY_L]
+						want = [KEY_Q]
+				3: want = [KEY_W] if t<0.4 else [KEY_C]
 				4:
-					if t<0.38 or t>0.6:
-						want = [KEY_S if room.turn==0 else KEY_DOWN]
-				6:
+					if room.turn==1 and room.rock==1:
+						want = [KEY_TAB]
+					elif t<0.38 or t>0.6:
+						want = [KEY_DOWN if room.turn==0 else KEY_S]
+				8:
+					want=[KEY_D]
+					if t<0.38 or (room.phase==1 and room.pair[0].position.x>718): want.append(KEY_E)
+				9:
+					if t<0.85: want=[KEY_K]
+					elif t>1.3 and t<1.85: want=[KEY_C,KEY_D]
+				7:
 					keys([])
-					await cross(false)
-					if not room.finished:
-						fail("summit")
+					await tap(KEY_ESCAPE)
+					await tap(KEY_RIGHT)
+					await tap(KEY_ENTER)
+					if not room.album:
+						fail("album")
 						return
 					await tap(KEY_ESCAPE)
-					if not room.home:
-						fail("back")
-						return
-					await tap(KEY_LEFT)
-					await tap(KEY_ENTER)
-					if room.stage!=5 or room.home:
-						fail("practice")
+					await tap(KEY_RIGHT)
+					await tap(KEY_RIGHT)
+					await tap(KEY_E)
+					if room.stage!=7 or room.home:
+						fail("demo")
 						return
 					print("PASS journey")
 					quit()
 					return
+
 		keys(want)
 	fail("timeout")
 

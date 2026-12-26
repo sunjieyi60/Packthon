@@ -1,15 +1,19 @@
 extends "res://lesson.gd"
 
 const SKY = preload("res://art/sky.png")
-const STATION = preload("res://art/station.png")
+func ledge(x:int,y:float,w:int) -> void:
+	draw_rect(Rect2(x,y,w,180-y),DARK)
+	draw_rect(Rect2(x,y,w,2),IVORY)
+	draw_rect(Rect2(x,y+2,w,3),Color("83618c"))
+	for j in range(x,x+w,8):
+		dot(Vector2(j,y+5),Color("604d72"),4,2)
+
 const CUPID = preload("res://art/cupid.png")
 const ATLAS = [preload("res://art/ember.png"),preload("res://art/mist.png")]
 const DARK := Color("332947")
 const IVORY := Color("fff1c5")
 const GOLD := Color("ffbf59")
-const COLORS := [Color("ff7654"),Color("80dffe")]
-const SCHOOL = preload("res://art/school.png")
-const RAVINE = preload("res://art/ravine.png")
+const COLORS := [Color("ff80aa"),Color("80dffe")]
 var local_slot := -1
 var lan_ping := 0
 var angel := Vector2(24,58)
@@ -23,7 +27,6 @@ var previous_cd := 0.0
 var sever := 0.0
 var was_linked := false
 var guide_time := 0.0
-var assist := [false,false]
 
 func _ready() -> void:
 	super()
@@ -36,7 +39,6 @@ func reset_room(index: int, retry := false) -> void:
 	finished = false
 	together = 0
 	guide_time = 0
-	assist = [false,false]
 	face = [1,1]
 	was_linked = false
 	sever = 0
@@ -50,23 +52,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif not finished or event.keycode in [KEY_T,KEY_F,KEY_R]:
 		super(event)
 
-# Give an airborne courier clearance over the lip while the partner braces.
-func support_force(i: int) -> Vector2:
-	if stage != 6 or not sucking:
-		return Vector2.ZERO
-	var high = pair[1-i]
-	var low = pair[i]
-	if not high.anchored or not reached[1-i] or high.position.x>844:
-		return Vector2.ZERO
-	if low.position.x < 555 or low.position.x>768 or low.position.y>524:
-		return Vector2.ZERO
-	if low.position.y <= 357:
-		assist[i] = false
-	elif low.linear_velocity.y < -100 and low.position.y > 438:
-		assist[i] = true
-	if assist[i] and low.linear_velocity.y < 55:
-		return Vector2.UP * clampf(1800+3*(low.linear_velocity.y+300),0,2600)
-	return Vector2.ZERO
+func at_exit(_p: RigidBody2D) -> bool:
+	return false
 
 func _physics_process(dt: float) -> void:
 	if finished:
@@ -77,13 +64,11 @@ func _physics_process(dt: float) -> void:
 	super(dt)
 	for i in 2:
 		var p = pair[i]
-		if p.grounded or not sucking or p.anchored:
-			assist[i] = false
 		if p.axis and not p.anchored:
 			face[i] = signi(int(p.axis))
 		if cooldown > previous_cd:
 			burst_origin[i] = (p.position/4).round()
-		reached[i] = stage == 6 and p.position.x >= 768 and absf(p.position.y-384)<2 and absf(p.linear_velocity.y)<5
+		reached[i] = at_exit(p) if stage==7 else stage == 6 and p.position.x >= 768 and absf(p.position.y-384)<2 and absf(p.linear_velocity.y)<5
 	if was_linked and not linked:
 		sever = 0.14
 	sever = maxf(0,sever-dt)
@@ -121,20 +106,21 @@ func draw_pair() -> void:
 	if linked:
 		for j in ceili(gap/2)+1:
 			var t := minf(j*2.0/maxf(gap,1),1)
-			var q := a.lerp(b,t)+Vector2(0,sin(PI*t)*clampf((350-gap)/21,0,9))
+			var q := a.lerp(b,t)+Vector2(0,sin(PI*t)*clampf((rope_length()-gap)/21,0,9))
 			dot(q+Vector2.DOWN,DARK)
-			dot(q,GOLD if gap>350 else COLORS[(j/6)%2])
+			dot(q,GOLD if gap>rope_length() else COLORS[(j/6)%2])
 	for i in 2:
 		var p = pair[i]
 		var q := a if i==0 else b
 		var other := b if i==0 else a
 		var n := q.direction_to(other)
 		var c: Color = COLORS[i]
-		if assist[i]:
-			for j in 3:
-				var u := q+Vector2(0,10+int(clock*32+j*6)%18)
-				segment(u-Vector2(3,-2),u,GOLD)
-				segment(u+Vector2(3,2),u,GOLD)
+		if i!=rock and sling==Sling.RETURNING and p.linear_velocity.length()>80:
+			var heading: Vector2 = p.linear_velocity.normalized().rotated(aim_offset)
+			var tip := q+heading*19
+			segment(q+heading*10,tip,DARK)
+			for side in [-1,1]:
+				segment(tip,tip-heading*4+heading.orthogonal()*side*3,GOLD)
 		if sucking:
 			for j in 4:
 				var t := fmod(clock*1.6+j*0.25,1.0)
@@ -144,12 +130,6 @@ func draw_pair() -> void:
 				dot(v,c)
 		if sever>0:
 			segment(q,q.lerp(other,sever*3),c)
-		if aiming[i]:
-			for j in range(10,88,4):
-				dot(q+aim[i]*j,DARK,2,1)
-			star(q+aim[i]*87.5,IVORY)
-			if aligned(i):
-				frame(other,11,Color("238569"))
 		if cooldown>0.47:
 			var t := (0.7-cooldown)/0.23
 			for j in 12:
@@ -164,9 +144,6 @@ func draw_pair() -> void:
 		if p.anchored:
 			row=3
 			col=1
-		elif aiming[i]:
-			row=4
-			col=int(clock*4)%2
 		elif cooldown>0.5:
 			row=5
 			col=clampi(int((0.7-cooldown)*15),0,2)
@@ -192,16 +169,14 @@ func atmosphere() -> void:
 		else: dot(Vector2(x,y),IVORY)
 	if stage != 6:
 		return
-	for i in 2:
-		var at := Vector2(256,17) if i==0 else Vector2(210,75)
-		if i:
-			dot(at,DARK,1,27)
-			star(at,GOLD)
-		for j in range(1,14):
-			var f := at+Vector2(j,round(sin(j*0.48-clock*4)))
-			dot(f,DARK,1,8-j/3)
-			dot(f+Vector2.DOWN,GOLD if finished else Color("e94749"),1,6-j/3)
-			if j<6: dot(f+Vector2(0,2),IVORY)
+	var at := Vector2(210,75)
+	dot(at,DARK,1,27)
+	star(at,GOLD)
+	for j in range(1,14):
+		var f := at+Vector2(j,round(sin(j*0.48-clock*4)))
+		dot(f,DARK,1,8-j/3)
+		dot(f+Vector2.DOWN,GOLD if finished else Color("e94749"),1,6-j/3)
+		if j<6: dot(f+Vector2(0,2),IVORY)
 	for i in 2:
 		var v := Vector2(203+i*12,98)
 		dot(v,DARK,8,3)
@@ -213,18 +188,18 @@ func atmosphere() -> void:
 
 func prompt() -> String:
 	if notice_time > 0: return notice
-	if reached[0] and reached[1]: return "站稳了，邮戳马上就好！"
+	if reached[0] and reached[1]: return "一起站稳了！"
 	if reached.has(true):
 		var i := reached.find(true)
-		if pair[1-i].anchored: return "下方解除固定，上方回到台边。"
-		if pair[i].position.x>844: return "先上来的邮差，请回到高台左边缘。"
+		if i!=rock: return "按 Tab 交换能力，让高处的人当磐石。"
+		if pair[i].position.x>844: return "先上来的人请回到高台左边缘。"
 		if not pair[i].anchored: return "在台边固定自己，准备接住同伴。"
-		return "下方往右跳，上方按住吸引接应。"
-	if gap > BURST: return "离得太远啦，先靠近到互斥范围内。"
+		return "下方的蒲苇往右跳，同时按住吸引。"
+	if not linked and gap > tuning.REPEL_RANGE: return "离得太远啦，先靠近到互斥范围内。"
 	if pair[0].anchored and pair[1].anchored: return "留一人固定，另一人先解除。"
 	if pair[0].anchored or pair[1].anchored:
 		return "跳到同伴上方，点按互斥向右飞！"
-	return "一人靠近台阶固定，另一人跳到他上方。"
+	return "磐石靠近台阶固定，蒲苇跳到他上方。"
 
 func panel(x: int,y: int,w: int,h: int) -> void:
 	draw_rect(Rect2(x+4,y,w-8,h),DARK)
@@ -239,10 +214,10 @@ func update_guide(dt: float) -> void:
 	var mid := (a+b)/2
 	match stage:
 		0: focus = b + Vector2(18,-3)
-		1: focus = a if aiming[1] else b
+		1: focus = mid
 		2: focus = mid
-		3: focus = b + Vector2(0,-23)
-		4: focus = a if turn==0 else b
+		3: focus = a + Vector2(0,-23)
+		4: focus = b if turn==0 else a
 		5: focus = Vector2(211,98) if maxf(a.x,b.x)<205 else Vector2(133,98)
 		6: focus = Vector2(201,99) if reached.has(true) else Vector2(168,132)
 	var target := Vector2(clampf(focus.x-38,27,289),clampf(focus.y-54,63,78))
@@ -285,7 +260,7 @@ func draw_guidance() -> void:
 
 func speech() -> void:
 	var text := prompt() if stage==6 else message()
-	if stage==4 and turn==1 and done>0: text = "两位都会了！跟我去邮局高台吧。"
+	if stage==4 and turn==1 and done>0: text = "两位都会了！去收集爱心吧。"
 	if notice_time>0 and done<=0: text = notice
 	var size := 20
 	var w := int(font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x)+48
@@ -306,24 +281,46 @@ func speech() -> void:
 func _draw() -> void:
 	draw_set_transform(Vector2.ZERO,0,Vector2(4,4))
 	draw_texture(SKY,Vector2.ZERO)
-	var ground := STATION if stage==6 else (RAVINE if stage==5 else SCHOOL)
-	draw_texture(ground,Vector2(0,0.5 if stage<6 else 0.0))
+	if stage==6:
+		ledge(0,138,192)
+		ledge(192,102,128)
+	elif rope_lesson():
+		ledge(0,102.5,135)
+		ledge(205,134.5,115)
+		dot(Vector2(205,134),GOLD,115,2)
+		for x in [219,227,235]: star(Vector2(x,127),GOLD)
+	elif stage==5:
+		ledge(0,102.5,135)
+		ledge(205,102.5,115)
+	else:
+		ledge(0,127.5,320)
 	atmosphere()
-	if not finished: draw_guidance()
+	if not finished and stage!=5 and not rope_lesson(): draw_guidance()
 	draw_pair()
 	draw_set_transform(Vector2.ZERO)
+	var lesson_number:=stage-2 if rope_lesson() else stage+1
 	panel(24,16,334,56)
-	label("03" if stage==6 else ("自由" if stage==5 else "%d / 5" % (stage+1)),77,52,22,GOLD)
-	label("踩在我的肩膀上" if stage==6 else ("悬崖练习" if stage==5 else NAMES[stage]),225,52,24,IVORY)
+	label("03" if stage==6 else ("自由" if stage==5 else "%d / 7" % lesson_number),77,52,22,GOLD)
+	label("荡绳过峡谷" if stage==SWING_LESSON else "弹弓发射" if stage==SLING_LESSON else "踩在我的肩膀上" if stage==6 else ("悬崖练习" if stage==5 else NAMES[stage]),225,52,24,IVORY)
+	if stage>=4 and not finished:
+		panel(371,12,384,44)
+		label("磐石" if rock==0 else "蒲苇",429,41,20,COLORS[0])
+		label("Tab  交换能力",563,41,18,IVORY)
+		label("磐石" if rock==1 else "蒲苇",697,41,20,COLORS[1])
 	panel(768,12,486,44)
 	if local_slot<0:
-		label("Esc  首页    R  重试    3  高台    T  教学    F  练习",1011,40,17,IVORY)
+		label("Esc  首页    R  重试    T  教学    Enter  新房间",1011,40,17,IVORY)
 	else:
 		label("局域网    %d ms      R  重试      Esc  离开" % lan_ping,1011,40,18,IVORY)
 		var me := pair[local_slot].position
 		label("我",int(me.x),int(me.y)-67,17,DARK)
 	if not finished:
-		speech()
+		if stage==5 or rope_lesson():
+			if minf(pair[0].position.y,pair[1].position.y)>165:
+				panel(270,82,740,46)
+				label(notice if notice_time>0 and not rope_lesson() else message(),640,113,20,IVORY)
+		else:
+			speech()
 		for i in 2:
 			var x := 213+854*i
 			panel(x-190,591,380,106)
@@ -333,23 +330,27 @@ func _draw() -> void:
 				continue
 			var warm_keys := i==0 or local_slot>=0
 			var move := "A D  移动     W  跳跃" if warm_keys else "← →  移动     ↑  跳跃"
-			if stage>=4:
+			if stage>=4 and i==rock:
 				move += ("     S  " if warm_keys else "     ↓  ")+("解除" if pair[i].anchored else "固定")
 			label(move,x,631,19,COLORS[i])
-			var skill := ("Q" if warm_keys else "J")+("  断开" if linked else "  瞄准")
-			if stage>=2: skill += "     E  吸引" if warm_keys else "     K  吸引"
-			if stage>=3: skill += "     C  互斥" if warm_keys else "     L  互斥"
+			var skill := skills_for(i,warm_keys)
 			label(skill if stage else "跳过同伴，交换位置",x,672,19,IVORY)
-			if cooldown>0: draw_rect(Rect2(x+59,679,67*(1-cooldown/0.7),4),GOLD)
+			if i!=rock and cooldown>0: draw_rect(Rect2(x+59,679,67*(1-cooldown/tuning.REPEL_COOLDOWN),4),GOLD)
+		if stage==5 and maxf(pair[0].position.y,pair[1].position.y)>550:
+			return
 		panel(468,610,344,67)
-		if stage<5:
-			for i in 5:
-				draw_rect(Rect2(517+51*i,626,42,6),GOLD if i<stage or (i==stage and done>0) else (IVORY if i==stage else Color("766783")))
-		label(("已连接" if linked else "未连接")+"   ·   %d px" % gap if stage else "丘比特的第一课",640,661 if stage<5 else 651,18,IVORY)
+		if stage<5 or rope_lesson():
+			for i in 7:
+				draw_rect(Rect2(490+44*i,626,36,6),GOLD if i<lesson_number-1 or (i==lesson_number-1 and done>0) else (IVORY if i==lesson_number-1 else Color("766783")))
+		var state := "可挂绳" if gap<=tuning.LINK_RANGE else "距离过远"
+		if linked:
+			state = "收绳" if reeling and length_px>tuning.LINK_MIN_LENGTH else ("绷紧" if gap>length_px else "松弛")
+			state += "  绳长 %d" % length_px
+		label(state+"   ·   相距 %d" % gap if stage else "第一次起跳",640,661 if stage<5 or rope_lesson() else 651,18,IVORY)
 	else:
 		panel(370,130,540,164)
 		label("✦   托举   ✦",640,185,32,GOLD)
-		label("两位邮差都到了。谢谢你，接住了我。",640,235,22,IVORY)
+		label("两个人都到了。",640,235,22,IVORY)
 		label("R   再玩一次      Esc   首页",640,272,18,IVORY)
 		draw_set_transform(Vector2.ZERO,0,Vector2(4,4))
 		guide_sprite(Vector2(160,21+sin(clock*3)*2))

@@ -1,3 +1,9 @@
+# 07 · 当前像素美术
+
+保留原人物、丘比特与天空。当前心形、藤蔓、岛屿、双旗和弹板在 heart_room.gd 内以像素绘制，项目原创，随项目许可。未引入网络贴图。旧版试用的 art/kenney 来自用户提供的 Kenney Pixel Platformer，CC0 1.0，许可见 art/kenney/License.txt，当前房间不再加载。
+
+## 历史美术手册（邮局叙事已停用）
+
 # 07 · 云端邮局的像素美术手册
 
 [目录](README.md) · [样板关 03](02-levels.md) · [项目设计约定](../agent.md)
